@@ -16,4 +16,23 @@ public final class HgramBrandLabel {
         }
         return title.equalsIgnoreCase("Hgram") ? "gram" : title;
     }
+
+    /**
+     * Side-bearing gap between the "g" and "r" ink, matching normal inter-letter spacing.
+     * Values come from the actual TextView paint, not a hard-coded dp.
+     */
+    public static int markGapPx(float advanceG, float inkRightG, float inkLeftR) {
+        if (!Float.isFinite(advanceG) || !Float.isFinite(inkRightG) || !Float.isFinite(inkLeftR)) {
+            return 0;
+        }
+        return Math.max(0, Math.round(advanceG - inkRightG + inkLeftR));
+    }
+
+    /** Shift the rendered mark so its right ink column touches the drawable's right edge. */
+    public static int markRightShiftPx(int size, int inkRight) {
+        if (size <= 0 || inkRight < 0) {
+            return 0;
+        }
+        return Math.max(0, size - 1 - inkRight);
+    }
 }

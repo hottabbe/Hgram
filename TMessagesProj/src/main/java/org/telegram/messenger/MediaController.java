@@ -4692,6 +4692,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             public void onRecordingStarted() {
                 recordStartTime = System.currentTimeMillis();
                 if (!audioRecorderV2Stopping) {
+                    xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                            xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_VOICE_RECORD);
                     NotificationCenter.getInstance(recordingCurrentAccount).postNotificationName(
                             NotificationCenter.recordStarted,
                             recordingGuid,
@@ -5309,12 +5311,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         manualRecording = manual;
         requestRecordAudioFocus(true);
 
-        if (!NekoConfig.disableVibration.Bool()) {
-            try {
-                feedbackView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-            } catch (Exception ignore) {}
-        }
-
         if (audioRecorderV2Active && !releaseAudioRecorderV2ForNewRecording()) {
             // Posted later, like legacy, so the caller has entered its recording state first.
             AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.recordStartError, guid));
@@ -5439,6 +5435,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             recordQueue.postRunnable(recordRunnable);
             AndroidUtilities.runOnUIThread(() -> {
                 recordStartRunnable = null;
+                xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                        xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_VOICE_RECORD);
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.recordStarted, guid, true);
             });
         }, paused ? 500 : 50);

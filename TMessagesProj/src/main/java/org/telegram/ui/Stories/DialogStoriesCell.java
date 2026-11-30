@@ -352,7 +352,17 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         if (hgramMark != null) {
             hgramMark.setTint(getTextLogoColor());
             telegramLogoView.setCompoundDrawables(hgramMark, null, null, null);
-            telegramLogoView.setCompoundDrawablePadding(dp(1));
+            int markGap = dp(1);
+            if (TextUtils.equals(hgramLabel, "gram")) {
+                final Paint textPaint = telegramLogoView.getPaint();
+                final Rect gBounds = new Rect();
+                final Rect rBounds = new Rect();
+                textPaint.getTextBounds("g", 0, 1, gBounds);
+                textPaint.getTextBounds("r", 0, 1, rBounds);
+                markGap = HgramBrandLabel.markGapPx(
+                        textPaint.measureText("g"), gBounds.right, rBounds.left);
+            }
+            telegramLogoView.setCompoundDrawablePadding(markGap);
         }
         telegramLogoView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         telegramLogoView.setFocusableInTouchMode(true);
@@ -1171,11 +1181,31 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         if (source == null) {
             return null;
         }
-        final android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
                 size, size, android.graphics.Bitmap.Config.ARGB_8888);
         source.mutate();
         source.setBounds(0, 0, size, size);
         source.draw(new Canvas(bitmap));
+        final int[] pixels = new int[size * size];
+        bitmap.getPixels(pixels, 0, size, 0, 0, size, size);
+        int inkRight = -1;
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                if ((pixels[y * size + x] >>> 24) != 0) {
+                    inkRight = Math.max(inkRight, x);
+                }
+            }
+        }
+        final int shift = HgramBrandLabel.markRightShiftPx(size, inkRight);
+        if (shift > 0) {
+            final android.graphics.Bitmap shifted = android.graphics.Bitmap.createBitmap(
+                    size, size, android.graphics.Bitmap.Config.ARGB_8888);
+            final Canvas shiftedCanvas = new Canvas(shifted);
+            shiftedCanvas.translate(shift, 0);
+            shiftedCanvas.drawBitmap(bitmap, 0, 0, null);
+            bitmap.recycle();
+            bitmap = shifted;
+        }
         final android.graphics.drawable.BitmapDrawable result =
                 new android.graphics.drawable.BitmapDrawable(context.getResources(), bitmap);
         result.setBounds(0, 0, size, size);

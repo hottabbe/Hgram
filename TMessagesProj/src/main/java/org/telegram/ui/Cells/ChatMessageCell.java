@@ -273,6 +273,18 @@ import tw.nekomimi.nekogram.NekoXConfig;
 import tw.nekomimi.nekogram.helpers.TimeStringHelper;
 import tw.nekomimi.nekogram.utils.NeteaseEmbed;
 import xyz.nextalone.nagram.NaConfig;
+import xyz.nextalone.nagram.hgram.HgramAlbumState;
+import xyz.nextalone.nagram.hgram.HgramCompactAlbumRenderer;
+import xyz.nextalone.nagram.hgram.HgramConfig;
+import xyz.nextalone.nagram.hgram.HgramContentHeuristics;
+import xyz.nextalone.nagram.hgram.HgramFeedCollapseState;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramPostDeduplicator;
+import xyz.nextalone.nagram.hgram.HgramShortChainLayout;
+import xyz.nextalone.nagram.hgram.HgramShortChainPayload;
+import xyz.nextalone.nagram.hgram.HgramShortMessageMerger;
+import xyz.nextalone.nagram.hgram.HgramSummarizer;
 
 import static xyz.nextalone.nagram.helper.MessageHelper.showForwardDate;
 
@@ -1445,6 +1457,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private boolean checkFileLoad;
     private boolean wasAllChats;
     MessageObject currentMessageObject;
+    private HgramPostDeduplicator.Match hgramDuplicatePost;
+    private HgramContentHeuristics.Reason hgramContentReason = HgramContentHeuristics.Reason.NONE;
+    private String hgramPostText;
+    private String hgramAnalyzedText;
+    private boolean hgramAnalyzedGrouped;
+    private int hgramAnalyzedEditDate;
+    private long hgramPostDialogId;
+    private int hgramPostMessageId;
+    private boolean hgramPostChecked;
+    private boolean hgramDuplicateExpanded;
+    private long hgramFooterFrame = -1;
+    private float hgramFooterTop;
     private MessageObject messageObjectToSet;
     private MessageObject.GroupedMessages groupedMessagesToSet;
     private boolean topNearToSet;
@@ -1466,6 +1490,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public byte[] doNotDrawPollId;
     public byte[] drawOnlyPollId;
     public boolean isChat;
+    /** Local (Hgram) summary is allowed in this bind context: private dialog, no hashtag search. */
+    public boolean hgramSummaryAllowed;
     public boolean isBotForum;
     public boolean isSavedChat;
     public boolean isSavedPreviewChat;
@@ -1618,6 +1644,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private static final int SIDE_BUTTON_SPONSORED_MORE = 5;
     float sideStartX, sideStartY;
     private float summarizeButtonX, summarizeButtonY;
+    private int hgramSummarizeTier;
+    private final RectF hgramSummarizeButtonBounds = new RectF();
+    private final RectF hgramSideTouchRect = new RectF();
+    private final RectF hgramSummarizeHitRect = new RectF();
+    private final RectF hgramSummarizeBubbleRect = new RectF();
+    private final RectF hgramSummarizeReactionsRect = new RectF();
 
     StaticLayout nameLayout;
     private int nameLayoutWidth;
@@ -1717,8 +1749,395 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     TLRPC.Chat currentChat;
     private TLRPC.FileLocation currentPhoto;
     private String currentNameString;
+    private HgramShortMessageMerger.Chain hgramShortChain;
+    private boolean hgramShortCollapsed, hgramShortTap, hgramShortHeaderZone;
+    private boolean hgramShortPrivate;
+    private Runnable hgramShortToggle;
+    private String hgramShortCollapseText;
+    private StaticLayout hgramShortLayout;
+    private StaticLayout hgramShortLabelLayout;
+    private int hgramShortBubbleWidth;
+    private int hgramShortMaxTextWidth;
+    private int hgramShortContentInset;
+    private int hgramShortLabelWidth;
+    private boolean hgramShortChecksOnOwnLine;
+    private float hgramShortLabelOriginX, hgramShortLabelOriginY;
+    private final RectF hgramShortCheckSlot = new RectF();
+    private final TextPaint hgramShortPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint hgramShortLabelPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hgramShortBackgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path hgramShortBubblePath = new Path();
+    private final RectF hgramShortBounds = new RectF();
+    private final RectF hgramShortCollapseTmp = new RectF();
+    private final RectF hgramDuplicateBounds = new RectF();
+    private boolean hgramDuplicateMeasured;
+    private boolean hgramMeasureRequestPending;
+    private final Paint hgramDuplicateBackgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint hgramDuplicateTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private ArrayList<ImageReceiver> hgramAlbumReceivers;
+    private ArrayList<ImageReceiver> hgramAlbumBlurReceivers;
+    private boolean[] hgramAlbumPlayable;
+    private long hgramAlbumGroupId = -1;
+    private boolean hgramAlbumReversed;
+    private int hgramAlbumIndex;
+    private float hgramAlbumDownX;
+    private boolean hgramAlbumSwiping;
+    private float hgramAlbumOffset;
+    private float hgramAlbumStartOffset;
+    private ValueAnimator hgramAlbumAnimator;
+    private final HgramCompactAlbumRenderer hgramAlbumRenderer = new HgramCompactAlbumRenderer();
+    public static final int HGRAM_ACTION_COLLAPSE = 0x0f3a0101;
+    private static final int HGRAM_ACTION_ALBUM_NEXT = 0x0f3a0102;
+    private static final int HGRAM_ACTION_ALBUM_PREV = 0x0f3a0103;
+    private static final int HGRAM_SHORT_CHECK_SIZE_DP = 11;
+    private static final int HGRAM_SHORT_CHECK_GAP_DP = 2;
+    private static final int HGRAM_SHORT_READ_RESERVE_DP = 30;
+    private static final int HGRAM_SHORT_EDGE_INSET_DP = 4;
+    private final RectF hgramShortToggleBounds = new RectF();
+    private boolean hgramShortChainPendingMeasure;
+    private int hgramStableNamesOffset;
+    private float hgramShortDownX, hgramShortDownY;
     private final Paint hgramCoverPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint hgramNamePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+
+    public void setHgramShortChain(HgramShortMessageMerger.Chain chain, boolean collapsed,
+                                   Runnable toggle, MessageObject boundMessage) {
+        final HgramShortMessageMerger.Chain oldChain = hgramShortChain;
+        final boolean newCollapsed = chain != null && collapsed;
+        final boolean stateChanged = oldChain == null ? chain != null
+                : chain == null || hgramShortCollapsed != newCollapsed
+                || oldChain.key != chain.key
+                || oldChain.anchorId != chain.anchorId
+                || !oldChain.ids.equals(chain.ids)
+                || !oldChain.text.equals(chain.text)
+                || oldChain.readState() != chain.readState();
+        if (stateChanged) {
+            hgramShortChainPendingMeasure = hgramShortChain != null || chain != null;
+        }
+        hgramShortChain = chain;
+        hgramShortCollapsed = newCollapsed;
+        hgramShortToggle = chain != null ? toggle : null;
+        if (chain != null) {
+            // Sync summaries are single-message only; a merged chain must not expose that path.
+            drawSummarizeButton = false;
+            summarizeButtonPressed = false;
+        }
+        if (boundMessage != null && chain != null) {
+            HgramSummarizer.rememberChain(boundMessage, chain);
+            if (HgramSummarizer.invalidateStaleSummary(boundMessage, chain)) {
+                boundMessage.updateTranslation(true);
+            }
+        }
+        hgramShortCollapseText = chain != null && !collapsed
+                ? LocaleController.getString(R.string.HgramShortChainCollapse) : null;
+        if (!stateChanged) return;
+        hgramShortLayout = null;
+        hgramShortLabelLayout = null;
+        lastSize = 0;
+        wasLayout = false;
+        forcedLayout = true;
+        layoutHeight = 0;
+        backgroundHeight = 0;
+        totalHeight = 0;
+        requestLayout();
+        invalidate();
+    }
+
+    /** Payload-only read update; split holders keep their snapshot until a normal bind/attach. */
+    public void updateHgramShortReadSnapshot(HgramShortMessageMerger.Chain chain, long dialogId) {
+        if (chain == null || hgramShortChain == null || currentMessageObject == null) return;
+        if (!HgramShortChainPayload.canApply(true,
+                hgramShortChain.key, hgramShortChain.anchorId, hgramShortChain.ids,
+                currentMessageObject.getId(), currentMessageObject.getDialogId(), dialogId,
+                hgramShortCollapsed, chain)) {
+            return;
+        }
+        if (hgramShortChain.readState() == chain.readState()) return;
+        hgramShortChain = chain;
+        invalidate();
+    }
+
+    public void setHgramSummaryAllowed(boolean allowed) {
+        if (hgramSummaryAllowed == allowed) {
+            return;
+        }
+        hgramSummaryAllowed = allowed;
+        invalidate();
+    }
+
+    public HgramShortMessageMerger.Chain getHgramShortChain() {
+        return hgramShortChain;
+    }
+
+    public boolean isHgramShortCollapsed() {
+        return hgramShortChain != null && hgramShortCollapsed;
+    }
+
+    public void performHgramShortToggle() {
+        if (hgramShortToggle != null) hgramShortToggle.run();
+    }
+
+    private boolean checkHgramShortTouch(MotionEvent event) {
+        if (hgramShortToggle == null || delegate != null && !delegate.canPerformActions()) return false;
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            hgramShortDownX = event.getX();
+            hgramShortDownY = event.getY();
+            updateHgramShortToggleBounds();
+            hgramShortTap = HgramShortMessageMerger.isInToggleZone(
+                    event.getX(), event.getY(), hgramShortToggleBounds.left,
+                    hgramShortToggleBounds.top, hgramShortToggleBounds.right,
+                    hgramShortToggleBounds.bottom);
+            hgramShortHeaderZone = hgramShortTap;
+            if (hgramShortTap) {
+                startCheckLongPress();
+                return true;
+            }
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (Math.abs(event.getX() - hgramShortDownX) > ViewConfiguration.get(getContext()).getScaledTouchSlop()
+                    || Math.abs(event.getY() - hgramShortDownY) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+                hgramShortTap = false;
+                hgramShortHeaderZone = false;
+                cancelCheckLongPress();
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            final boolean headerTap = hgramShortHeaderZone;
+            final boolean tap = hgramShortTap && action == MotionEvent.ACTION_UP
+                    && event.getEventTime() - event.getDownTime() < ViewConfiguration.getLongPressTimeout();
+            hgramShortTap = false;
+            hgramShortHeaderZone = false;
+            cancelCheckLongPress();
+            if (tap) {
+                hgramShortToggle.run();
+                return true;
+            }
+            if (headerTap) return true;
+        }
+        return hgramShortCollapsed;
+    }
+
+    private void drawHgramShortChain(Canvas canvas) {
+        if (hgramShortLayout == null) return;
+        final float left = getHgramShortLeft();
+        final boolean outgoing = currentMessageObject != null && currentMessageObject.isOutOwner();
+        final float top = dp(3);
+        final float bottom = getHeight() - dp(7);
+        hgramShortBounds.set(left, top, left + hgramShortBubbleWidth, bottom);
+        if (currentBackgroundDrawable != null) {
+            final Rect bounds = currentBackgroundDrawable.getBounds();
+            final int previousLeft = bounds.left, previousTop = bounds.top;
+            final int previousRight = bounds.right, previousBottom = bounds.bottom;
+            canvas.save();
+            currentBackgroundDrawable.setBounds((int) hgramShortBounds.left, (int) hgramShortBounds.top,
+                    (int) hgramShortBounds.right, (int) hgramShortBounds.bottom);
+            setHgramShortBackgroundTop(currentBackgroundDrawable);
+            currentBackgroundDrawable.draw(canvas);
+            currentBackgroundDrawable.setBounds(previousLeft, previousTop, previousRight, previousBottom);
+            canvas.restore();
+        } else {
+            final MessageDrawable mediaBackground = (MessageDrawable) getThemedDrawable(outgoing
+                    ? Theme.key_drawable_msgOutMedia : Theme.key_drawable_msgInMedia);
+            if (mediaBackground != null) {
+                final Rect bounds = mediaBackground.getBounds();
+                final int previousLeft = bounds.left, previousTop = bounds.top;
+                final int previousRight = bounds.right, previousBottom = bounds.bottom;
+                mediaBackground.setBounds((int) hgramShortBounds.left, (int) hgramShortBounds.top,
+                        (int) hgramShortBounds.right, (int) hgramShortBounds.bottom);
+                setHgramShortBackgroundTop(mediaBackground);
+                mediaBackground.draw(canvas);
+                mediaBackground.setBounds(previousLeft, previousTop, previousRight, previousBottom);
+            } else {
+                hgramShortBackgroundPaint.setColor(getThemedColor(outgoing
+                        ? Theme.key_chat_outBubble : Theme.key_chat_inBubble));
+                hgramShortBubblePath.reset();
+                hgramShortBubblePath.addRoundRect(hgramShortBounds, dp(SharedConfig.bubbleRadius),
+                        dp(SharedConfig.bubbleRadius), Path.Direction.CW);
+                canvas.drawPath(hgramShortBubblePath, hgramShortBackgroundPaint);
+            }
+        }
+        hgramShortPaint.setColor(getThemedColor(outgoing
+                ? Theme.key_chat_messageTextOut : Theme.key_chat_messageTextIn));
+        final float contentLeft = left + hgramShortContentInset;
+        final float contentRight = left + hgramShortBubbleWidth - hgramShortContentInset;
+        updateHgramShortGeometry(left);
+        canvas.save();
+        canvas.clipRect(contentLeft, top, contentRight, bottom);
+        canvas.translate(contentLeft, dp(13));
+        hgramShortLayout.draw(canvas);
+        canvas.restore();
+        if (hgramShortLabelLayout != null) {
+            hgramShortLabelPaint.setColor(getThemedColor(outgoing
+                    ? Theme.key_chat_outTimeText : Theme.key_chat_inTimeText));
+            canvas.save();
+            canvas.clipRect(contentLeft, top, contentRight, bottom);
+            canvas.translate(hgramShortLabelOriginX, hgramShortLabelOriginY);
+            hgramShortLabelLayout.draw(canvas);
+            canvas.restore();
+            if (hgramShortCollapsed && hgramShortShowsReadState()) {
+                drawHgramShortReadChecks(canvas, hgramShortChain.readState());
+            }
+        }
+    }
+
+    private void updateHgramShortGeometry(float left) {
+        hgramShortCheckSlot.setEmpty();
+        if (hgramShortLayout == null) return;
+        final float contentLeft = left + hgramShortContentInset;
+        final float contentRight = left + hgramShortBubbleWidth - hgramShortContentInset;
+        hgramShortLabelOriginX = contentLeft;
+        hgramShortLabelOriginY = dp(13) + hgramShortLayout.getHeight() + dp(2);
+        if (hgramShortLabelLayout == null || !hgramShortShowsReadState()) return;
+        final int size = dp(HGRAM_SHORT_CHECK_SIZE_DP);
+        final int gap = dp(HGRAM_SHORT_CHECK_GAP_DP);
+        final int blockWidth = size * 2 + gap;
+        final boolean rtl = hgramShortLabelLayout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT;
+        if (hgramShortChecksOnOwnLine) {
+            final float y = hgramShortLabelOriginY + hgramShortLabelLayout.getHeight() + dp(1);
+            final float x = HgramShortChainLayout.checksLeft(
+                    contentLeft, contentRight, rtl, true, blockWidth,
+                    hgramShortLabelWidth, dp(HGRAM_SHORT_EDGE_INSET_DP));
+            hgramShortCheckSlot.set(x, y, x + blockWidth, y + size);
+        } else {
+            hgramShortLabelOriginX = HgramShortChainLayout.labelOriginX(
+                    contentLeft, rtl, blockWidth, dp(HGRAM_SHORT_EDGE_INSET_DP));
+            final float x = HgramShortChainLayout.checksLeft(
+                    contentLeft, contentRight, rtl, false, blockWidth,
+                    hgramShortLabelWidth, dp(HGRAM_SHORT_EDGE_INSET_DP));
+            final float y = hgramShortLabelOriginY + (hgramShortLabelLayout.getHeight() - size) * 0.5f;
+            hgramShortCheckSlot.set(x, y, x + blockWidth, y + size);
+        }
+    }
+
+    private void setHgramShortBackgroundTop(MessageDrawable drawable) {
+        int width = parentWidth;
+        int height = parentHeight;
+        if (height == 0) {
+            width = getParentWidth();
+            height = AndroidUtilities.displaySize.y;
+            if (getParent() instanceof View) {
+                final View parent = (View) getParent();
+                if (parent.getMeasuredWidth() > 0) width = parent.getMeasuredWidth();
+                if (parent.getMeasuredHeight() > 0) height = parent.getMeasuredHeight();
+            }
+        }
+        drawable.setTop((int) (getY() + parentViewTopOffset + dp(1)), width, height,
+                (int) parentViewTopOffset, blurredViewTopOffset, blurredViewBottomOffset,
+                pinnedTop, pinnedBottom || transitionParams.changePinnedBottomProgress == 1);
+        drawable.setBotButtonsBottom(hasInlineBotButtons());
+    }
+
+    private void hgramShortCollapseRect(RectF out) {
+        out.setEmpty();
+        if (hgramShortLabelLayout == null || hgramShortLayout == null) return;
+        final float left = getHgramShortLeft();
+        updateHgramShortGeometry(left);
+        float leftExtent = Float.MAX_VALUE, top = Float.MAX_VALUE;
+        float right = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
+        for (int i = 0; i < hgramShortLabelLayout.getLineCount(); i++) {
+            leftExtent = Math.min(leftExtent, hgramShortLabelOriginX + hgramShortLabelLayout.getLineLeft(i));
+            right = Math.max(right, hgramShortLabelOriginX + hgramShortLabelLayout.getLineRight(i));
+            top = Math.min(top, hgramShortLabelOriginY + hgramShortLabelLayout.getLineTop(i));
+            bottom = Math.max(bottom, hgramShortLabelOriginY + hgramShortLabelLayout.getLineBottom(i));
+        }
+        if (leftExtent >= right || top >= bottom) return;
+        leftExtent = Math.max(leftExtent, left + hgramShortContentInset);
+        right = Math.min(right, left + hgramShortBubbleWidth - hgramShortContentInset);
+        top = Math.max(top, dp(3));
+        bottom = Math.min(bottom, getHeight() - dp(7));
+        if (leftExtent < right && top < bottom) out.set(leftExtent, top, right, bottom);
+    }
+
+    private boolean hgramShortShowsReadState() {
+        return hgramShortChain != null && hgramShortChain.outgoingCount > 0
+                && !(currentChat != null && ChatObject.isChannel(currentChat) && !currentChat.megagroup);
+    }
+
+    private void drawHgramShortReadChecks(Canvas canvas, int state) {
+        final Drawable grey = getThemedDrawable(Theme.key_drawable_msgOutCheck);
+        final Drawable blue = getThemedDrawable(Theme.key_drawable_msgOutCheckRead);
+        if (grey == null || blue == null || hgramShortCheckSlot.isEmpty()) return;
+        final int size = dp(HGRAM_SHORT_CHECK_SIZE_DP);
+        final int gap = dp(HGRAM_SHORT_CHECK_GAP_DP);
+        final int unreadAlpha = 140;
+        final int top = (int) hgramShortCheckSlot.top;
+        int x = (int) hgramShortCheckSlot.left;
+        if (state == 3) {
+            blue.setAlpha(255);
+            blue.setBounds(x, top, x + size, top + size);
+            blue.draw(canvas);
+            x += gap + size;
+            blue.setBounds(x, top, x + size, top + size);
+            blue.draw(canvas);
+        } else if (state == 2) {
+            grey.setAlpha(unreadAlpha);
+            grey.setBounds(x, top, x + size, top + size);
+            grey.draw(canvas);
+            grey.setAlpha(255);
+            x += gap + size;
+            blue.setAlpha(255);
+            blue.setBounds(x, top, x + size, top + size);
+            blue.draw(canvas);
+        } else if (state == 1) {
+            grey.setAlpha(255);
+            grey.setBounds(x, top, x + size, top + size);
+            grey.draw(canvas);
+        }
+    }
+
+    private void updateHgramShortToggleBounds() {
+        hgramShortToggleBounds.setEmpty();
+        if (hgramShortChain == null || currentMessageObject == null) return;
+        if (hgramShortCollapsed) {
+            hgramShortCollapseRect(hgramShortToggleBounds);
+            if (hgramShortToggleBounds.isEmpty()) return;
+            hgramShortToggleBounds.inset(-dp(HGRAM_SHORT_EDGE_INSET_DP), -dp(2));
+            final float left = getHgramShortLeft();
+            hgramShortCollapseTmp.set(left, dp(3), left + hgramShortBubbleWidth, getHeight() - dp(7));
+            if (!hgramShortToggleBounds.intersect(hgramShortCollapseTmp)) hgramShortToggleBounds.setEmpty();
+        } else if (currentMessageObject.getId() == hgramShortChain.anchorId) {
+            final float top = backgroundDrawableBottom
+                    - dp(HgramShortMessageMerger.COLLAPSE_ROW_HEIGHT_DP);
+            hgramShortToggleBounds.set(getBackgroundDrawableLeft() + dp(4), top,
+                    getBackgroundDrawableRight() - dp(4), backgroundDrawableBottom);
+        }
+    }
+
+    @Override
+    public void draw(Canvas canvas) {
+        super.draw(canvas);
+        if (hgramShortChain == null || hgramShortCollapsed || hgramShortToggle == null
+                || currentMessageObject == null || currentMessageObject.getId() != hgramShortChain.anchorId) {
+            return;
+        }
+        updateHgramShortToggleBounds();
+        if (hgramShortToggleBounds.isEmpty() || hgramShortCollapseText == null) return;
+        final int color = getThemedColor(currentMessageObject.isOutOwner()
+                ? Theme.key_chat_outTimeText : Theme.key_chat_inTimeText);
+        hgramShortPaint.setColor(color);
+        hgramShortPaint.setStyle(Paint.Style.FILL);
+        hgramShortPaint.setTextSize(dp(13));
+        final float cx = hgramShortToggleBounds.centerX();
+        final float cy = hgramShortToggleBounds.centerY();
+        hgramShortPaint.setStyle(Paint.Style.STROKE);
+        hgramShortPaint.setStrokeWidth(dp(1.2f));
+        canvas.drawLine(cx - dp(34), cy, cx - dp(28), cy - dp(4), hgramShortPaint);
+        canvas.drawLine(cx - dp(28), cy - dp(4), cx - dp(22), cy, hgramShortPaint);
+        hgramShortPaint.setStyle(Paint.Style.FILL);
+        canvas.drawText(hgramShortCollapseText, cx - dp(16), cy + dp(4), hgramShortPaint);
+    }
+
+    private int hgramShortFooterHeight() {
+        return hgramShortChain != null && !hgramShortCollapsed && currentMessageObject != null
+                && currentMessageObject.getId() == hgramShortChain.anchorId
+                ? dp(HgramShortMessageMerger.COLLAPSE_ROW_HEIGHT_DP) : 0;
+    }
+
+    private float getHgramShortLeft() {
+        if (currentMessageObject != null && currentMessageObject.isOutOwner() && hgramShortLayout != null) {
+            return getMeasuredWidth() - hgramShortBubbleWidth - dp(12);
+        }
+        return isChat ? dp(64) : dp(12);
+    }
     private Object currentNameStatus;
     private long currentNameBotVerificationId;
     private String nameStatusSlug;
@@ -1856,7 +2275,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     // NekoX
     private boolean needHideMessage() {
-        return currentMessageObject.messageOwner.hide ||
+        return xyz.nextalone.nagram.hgram.HgramAdsFilter.shouldHide(currentMessageObject) ||
                 (MessagesController.getInstance(currentAccount).blockePeers.indexOfKey(currentMessageObject.getFromChatId()) >= 0 &&
                         NekoConfig.ignoreBlocked.Bool() || xyz.nextalone.nagram.helper.MessageHelper.isReplyToBlockedPeer(currentAccount, currentMessageObject)) &&
                         !(getParent() != null && getParent().getClass().getName().contains("ChannelAdminLogActivity"));
@@ -4452,6 +4871,54 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) lastTouchDownTime = event.getDownTime();
+        if (checkHgramShortTouch(event)) return true;
+        if (isHgramAlbumActive() && hgramAlbumReceivers != null && hgramAlbumReceivers.size() > 1) {
+            float x = event.getX();
+            int action = event.getAction();
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (hgramAlbumAnimator != null) {
+                    hgramAlbumAnimator.end();
+                }
+                hgramAlbumDownX = x;
+                hgramAlbumStartOffset = hgramAlbumOffset;
+                hgramAlbumSwiping = false;
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (!hgramAlbumSwiping && Math.abs(x - hgramAlbumDownX) > dp(12)) {
+                    hgramAlbumSwiping = true;
+                    cancelCheckLongPress();
+                    isPressed = false;
+                    invalidate();
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                }
+                if (hgramAlbumSwiping) {
+                    float width = HgramCompactAlbumRenderer.effectiveWidth(
+                            photoImage.getImageWidth(), getMeasuredWidth());
+                    hgramAlbumOffset = HgramAlbumState.clampOffset(
+                            hgramAlbumStartOffset + (x - hgramAlbumDownX), width);
+                    invalidate();
+                    return true;
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (hgramAlbumSwiping) {
+                    hgramAlbumSwiping = false;
+                    float width = HgramCompactAlbumRenderer.effectiveWidth(
+                            photoImage.getImageWidth(), getMeasuredWidth());
+                    HgramAlbumState.GestureDecision decision = HgramAlbumState.resolveGesture(
+                            action == MotionEvent.ACTION_UP, hgramAlbumOffset, width, dp(40),
+                            LocaleController.isRTL);
+                    settleHgramAlbum(decision);
+                    return true;
+                }
+            }
+        }
+        if (isHgramDuplicateCollapsed()) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                expandHgramDuplicatePost();
+            }
+            return true;
+        }
         if (currentMessageObject == null || delegate != null && !delegate.canPerformActions() || animationRunning) {
             if (currentMessageObject != null && currentMessageObject.richLayout != null
                     && (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL)) {
@@ -4466,6 +4933,44 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 boolean r_reply = checkReplyTouchEvent(event);
                 boolean r_text = r_reply || checkTextSelection(event);
                 return r_reply || super.onTouchEvent(event);
+            }
+        }
+
+        if ((drawSummarizeButton || summarizeButtonPressed)
+                && (delegate == null || delegate.canPerformActions())) {
+            final int hgramSumAction = event.getActionMasked();
+            final float hgramSumTapX = getEventX(event);
+            final float hgramSumTapY = getEventY(event);
+            if (hgramSumAction == MotionEvent.ACTION_DOWN) {
+                updateHgramSummarizeButtonBounds();
+                final boolean sideHit = isInHgramSideButton(hgramSumTapX, hgramSumTapY);
+                final boolean hit = !sideHit && isInHgramSummarizeButton(hgramSumTapX, hgramSumTapY);
+                if (hit) {
+                    summarizeButtonPressed = true;
+                    invalidate();
+                    return true;
+                }
+            } else if (summarizeButtonPressed) {
+                final boolean hit = !isInHgramSideButton(hgramSumTapX, hgramSumTapY)
+                        && isInHgramSummarizeButton(hgramSumTapX, hgramSumTapY);
+                if (hgramSumAction == MotionEvent.ACTION_UP) {
+                    summarizeButtonPressed = false;
+                    if (hit && !isHgramSummarizeLoading()) {
+                        playSoundEffect(SoundEffectConstants.CLICK);
+                        if (delegate != null) {
+                            delegate.didPressSummarize(this, false);
+                        }
+                    }
+                    invalidate();
+                    return true;
+                } else if (hgramSumAction == MotionEvent.ACTION_CANCEL) {
+                    summarizeButtonPressed = false;
+                    invalidate();
+                    return true;
+                } else if (hgramSumAction == MotionEvent.ACTION_MOVE && !hit) {
+                    summarizeButtonPressed = false;
+                    invalidate();
+                }
             }
         }
 
@@ -4690,6 +5195,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (!result) {
             final float x = getEventX(event);
             final float y = getEventY(event);
+            updateHgramSideTouchRect();
             if (event.getAction() == MotionEvent.ACTION_DOWN) {
                 if (delegate == null || delegate.canPerformActions()) {
                     if (isAvatarVisible && avatarImage.isInsideImage(x, y + getTop())) {
@@ -4722,8 +5228,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     } else if (
                         sideButtonVisible &&
                         drawSideButton != 0 &&
-                        x >= sideStartX - dp(24) && x <= sideStartX + dp(40) &&
-                        y >= sideStartY - dp(drawSummarizeButton ? 6 : 24) && y <= sideStartY + dp(38 + (drawSideButton == 3 && commentLayout != null ? 18 : 0) + (drawSideButton2 == SIDE_BUTTON_SPONSORED_MORE ? 38 : 0))
+                        hgramSideTouchRect.contains(x, y)
                     ) {
                         if (currentMessageObject.isSent()) {
                             if (currentMessageObject.isSponsored()) {
@@ -4740,10 +5245,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         result = true;
                         invalidate();
                     } else if (
-                        sideButtonVisible &&
                         drawSummarizeButton &&
-                        x >= summarizeButtonX - dp(4) && x <= summarizeButtonX + dp(40) &&
-                        y >= summarizeButtonY - dp(4) && y <= summarizeButtonY + dp(40)
+                        isInHgramSummarizeButton(x, y)
                     ) {
                         summarizeButtonPressed = true;
                         result = true;
@@ -4885,8 +5388,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     } else if (event.getAction() == MotionEvent.ACTION_MOVE) {
                         if (!(
                             sideButtonVisible &&
-                            x >= sideStartX - dp(24) && x <= sideStartX + dp(40) &&
-                            y >= sideStartY - dp(drawSummarizeButton ? 6 : 24) && y <= sideStartY + dp(38 + (drawSideButton == 3 && commentLayout != null ? 18 : 0) + (drawSideButton2 == SIDE_BUTTON_SPONSORED_MORE ? 38 : 0))
+                            hgramSideTouchRect.contains(x, y)
                         )) {
                             sideButtonPressed = false;
 
@@ -4896,9 +5398,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     invalidate();
                 } else if (summarizeButtonPressed) {
                     if (event.getAction() == MotionEvent.ACTION_UP) {
-                        playSoundEffect(SoundEffectConstants.CLICK);
-                        if (delegate != null) {
-                            delegate.didPressSummarize(this, false);
+                        if (!isHgramSummarizeLoading()) {
+                            playSoundEffect(SoundEffectConstants.CLICK);
+                            if (delegate != null) {
+                                delegate.didPressSummarize(this, false);
+                            }
                         }
                         sideButtonPressed = false;
                         summarizeButtonPressed = false;
@@ -4908,11 +5412,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         summarizeButtonPressed = false;
                         pressedSideButton = 0;
                     } else if (event.getAction() == MotionEvent.ACTION_MOVE) {
-                        if (!(
-                            sideButtonVisible &&
-                            x >= summarizeButtonX - dp(4) && x <= summarizeButtonX + dp(40) &&
-                            y >= summarizeButtonY - dp(4) && y <= summarizeButtonY + dp(40)
-                        )) {
+                        if (!isInHgramSummarizeButton(x, y)) {
                             sideButtonPressed = false;
                             summarizeButtonPressed = false;
                             pressedSideButton = 0;
@@ -5959,6 +6459,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (groupMedia != null) {
             groupMedia.onDetachedFromWindow();
         }
+        if (hgramAlbumAnimator != null) {
+            hgramAlbumAnimator.cancel();
+            hgramAlbumAnimator = null;
+        }
+        detachHgramAlbumReceivers();
         avatarImage.onDetachedFromWindow();
         if (compactForwardRow != null) {
             compactForwardRow.avatar.onDetachedFromWindow();
@@ -6135,6 +6640,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (groupMedia != null) {
             groupMedia.onAttachedToWindow();
         }
+        attachHgramAlbumReceivers();
         updateFlagSecure();
 
         if (currentMessageObject != null && currentMessageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW && unlockLayout != null) {
@@ -6333,6 +6839,35 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public MultiLayoutTypingAnimator botDraftTypingAnimator;
 
     private void setMessageContent(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
+        boolean hgramSameMessage = currentMessageObject == messageObject;
+        boolean hgramCanAnalyze = groupedMessages == null && messageObject.isFromChannel();
+        int hgramEditDate = messageObject.messageOwner != null ? messageObject.messageOwner.edit_date : 0;
+        String hgramCurrentText = hgramSameMessage && hgramCanAnalyze
+                && (messageObject.forceUpdate || hgramAnalyzedEditDate != hgramEditDate)
+                ? getHgramPostText(messageObject) : null;
+        boolean hgramTextChanged = hgramCurrentText != null && !TextUtils.equals(hgramAnalyzedText, hgramCurrentText);
+        if (!hgramSameMessage || hgramTextChanged || hgramAnalyzedGrouped != (groupedMessages != null)) {
+            if (hgramSameMessage && hgramTextChanged && hgramPostText != null) {
+                HgramPostDeduplicator.getInstance(currentAccount).removeSeen(hgramPostDialogId, hgramPostMessageId);
+            }
+            hgramAnalyzedText = hgramCanAnalyze
+                    ? (hgramCurrentText != null ? hgramCurrentText : getHgramPostText(messageObject)) : null;
+            hgramAnalyzedGrouped = groupedMessages != null;
+            hgramDuplicatePost = null;
+            hgramContentReason = HgramContentHeuristics.Reason.NONE;
+            hgramPostText = null;
+            hgramPostChecked = false;
+            hgramDuplicateExpanded = false;
+            if (groupedMessages == null && isHgramDedupCandidate(messageObject, hgramAnalyzedText)) {
+                hgramPostText = hgramAnalyzedText;
+                hgramPostDialogId = messageObject.getDialogId();
+                hgramPostMessageId = messageObject.getId();
+            }
+            if (groupedMessages == null && HgramConfig.isCleanFeedFilterEnabled() && isHgramContentCandidate(messageObject, hgramAnalyzedText)) {
+                hgramContentReason = HgramContentHeuristics.classify(hgramAnalyzedText, hasHgramLinkEntity(messageObject));
+            }
+        }
+        hgramAnalyzedEditDate = hgramEditDate;
         if (messageObject.checkLayout() || currentPosition != null && lastHeight != AndroidUtilities.displaySize.y) {
             currentMessageObject = null;
         }
@@ -6554,14 +7089,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     drawSideButton = 2;
                 }
             }
-            drawSummarizeButton = xyz.nextalone.nagram.hgram.HgramChatIntegration.canShowSummary(messageObject)
-                    || TranslateController.isSummarizable(messageObject);
+            drawSummarizeButton = computeDrawSummarizeButton();
             if (isCompactMode()) {
                 // no share/go-to side buttons in compact mode; comments and sponsored actions have no other entry point
                 if (drawSideButton == 1 || drawSideButton == 2) {
                     drawSideButton = 0;
                 }
-                drawSummarizeButton = false;
             }
             hasReplyQuote = false;
             isReplyQuote = false;
@@ -7370,7 +7903,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 } else if (messageObject.type == MessageObject.TYPE_ARTICLE) {
                     totalHeight = messageObject.richLayout.getHeight() + dp(19.5f) + namesOffset;
                 } else {
-                    totalHeight = messageObject.textHeight() + dp(19.5f) + namesOffset;
+                    totalHeight = HgramShortMessageMerger.normalCellHeight(
+                            messageObject.textHeight() + dp(19.5f), namesOffset,
+                            hgramShortFooterHeight(), 0, 0);
                 }
 
                 if (!reactionsLayoutInBubble.isSmall) {
@@ -7391,6 +7926,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         totalHeight += reactionsLayoutInBubble.totalHeight;
                     }
                 }
+                hgramStableNamesOffset = namesOffset;
                 if (drawPinnedTop) {
                     namesOffset -= dp(1);
                 }
@@ -9954,6 +10490,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     namesOffset += dp(7);
                 }
                 totalHeight = photoHeight + dp(14) + namesOffset + additionHeight;
+                // Footer cells retain Telegram metadata layout; the album head draws their media.
+                if (isHgramCompactAlbumFooterCell()) {
+                    photoHeight = 0;
+                }
+                if (isHgramCompactAlbumFooterCell() && captionLayout == null
+                        && (reactionsLayoutInBubble.isEmpty || reactionsLayoutInBubble.isSmall)) {
+                    totalHeight += dp(18);
+                }
                 if (messageObject.isVoiceTranscriptionOpen()) {
                     totalHeight += dp(70 - 14);
                 }
@@ -10249,6 +10793,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             } else {
                 substractBackgroundHeight = 0;
                 keyboardHeight = 0;
+            }
+            if (!hgramDuplicateExpanded && HgramConfig.isCleanFeedFilterEnabled()
+                    && hgramContentReason != HgramContentHeuristics.Reason.NONE) {
+                for (BotButton botButton : botButtons) {
+                    if (botButton.animatedEmojiDrawable != null) {
+                        botButton.animatedEmojiDrawable.clear();
+                    }
+                }
+                botButtons.clear();
+                keyboardHeight = 0;
+                substractBackgroundHeight = 0;
             }
             if (drawCommentButton) {
                 totalHeight += getCommentButtonHeight();
@@ -10653,6 +11208,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         transitionParams.updatePhotoImageX = true;
 
         highlightCaptionToSetStart = highlightCaptionToSetEnd = -1;
+
+        setupHgramAlbum(messageObject);
 
         updateFlagSecure();
     }
@@ -12311,6 +12868,57 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (isHgramCompactAlbumTail() && !isHgramCompactAlbumFooterCell()) {
+            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), 0);
+            additionalPaddingHeight = 0;
+            return;
+        }
+        if (hgramShortCollapsed && hgramShortChain != null) {
+            final int width = MeasureSpec.getSize(widthMeasureSpec);
+            final int textWidth = Math.max(dp(80), Math.min(dp(340), width - (isChat ? dp(104) : dp(52))));
+            if (hgramShortLayout == null || hgramShortMaxTextWidth != textWidth
+                    || hgramShortPrivate != HgramConfig.isAntiPeekActive()) {
+                hgramShortMaxTextWidth = textWidth;
+                hgramShortPrivate = HgramConfig.isAntiPeekActive();
+                hgramShortContentInset = dp(12);
+                hgramShortPaint.set(Theme.chat_msgTextPaint);
+                hgramShortLabelPaint.set(hgramShortPaint);
+                hgramShortLabelPaint.setTextSize(dp(12));
+                final String label = LocaleController.formatPluralString("messages", hgramShortChain.ids.size())
+                        + " · " + LocaleController.getString(R.string.HgramShortMergeExpand);
+                final StaticLayout probeBody = new StaticLayout(hgramShortChain.text, hgramShortPaint,
+                        textWidth, Layout.Alignment.ALIGN_NORMAL, 1f, 0, false);
+                final StaticLayout probeLabel = new StaticLayout(label, hgramShortLabelPaint,
+                        textWidth, Layout.Alignment.ALIGN_NORMAL, 1f, 0, false);
+                float bodyWidest = 0;
+                for (int i = 0; i < probeBody.getLineCount(); i++) {
+                    bodyWidest = Math.max(bodyWidest, probeBody.getLineWidth(i));
+                }
+                float labelWidest = 0;
+                for (int i = 0; i < probeLabel.getLineCount(); i++) {
+                    labelWidest = Math.max(labelWidest, probeLabel.getLineWidth(i));
+                }
+                final int checkReserve = dp(HGRAM_SHORT_CHECK_SIZE_DP) * 2
+                        + dp(HGRAM_SHORT_CHECK_GAP_DP) + dp(HGRAM_SHORT_EDGE_INSET_DP);
+                final HgramShortChainLayout layout = HgramShortChainLayout.measure(
+                        bodyWidest, labelWidest, textWidth, hgramShortChain.readState() > 0,
+                        checkReserve, dp(60));
+                hgramShortChecksOnOwnLine = layout.checksOnOwnLine;
+                final int contentWidth = layout.contentWidth;
+                hgramShortLabelWidth = layout.labelWidth;
+                hgramShortLayout = new StaticLayout(hgramShortChain.text, hgramShortPaint,
+                        contentWidth, Layout.Alignment.ALIGN_NORMAL, 1f, 0, false);
+                hgramShortLabelLayout = new StaticLayout(label, hgramShortLabelPaint,
+                        hgramShortLabelWidth, Layout.Alignment.ALIGN_NORMAL, 1f, 0, false);
+                hgramShortBubbleWidth = contentWidth + hgramShortContentInset * 2;
+            }
+            final int checksRow = hgramShortChecksOnOwnLine ? dp(HGRAM_SHORT_CHECK_SIZE_DP) + dp(2) : 0;
+            setMeasuredDimension(width, needHide ? 0 : hgramShortLayout.getHeight()
+                    + hgramShortLabelLayout.getHeight() + checksRow + dp(25));
+            additionalPaddingHeight = 0;
+            hgramShortChainPendingMeasure = false;
+            return;
+        }
         if (currentMessageObject != null && (currentMessageObject.checkLayout() || lastHeight != AndroidUtilities.displaySize.y)) {
             inLayout = true;
             MessageObject messageObject = currentMessageObject;
@@ -12318,8 +12926,41 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             setMessageObject(messageObject, currentMessagesGroup, pinnedBottom, pinnedTop, firstInChat);
             inLayout = false;
         }
+        if (isHgramDuplicateCollapsed()) {
+            hgramDuplicateMeasured = true;
+            hgramMeasureRequestPending = false;
+            int collapsedHeight = dp(62) + starsPriceTopPadding + topicSeparatorTopPadding + suggestionOfferTopPadding;
+            setMeasuredDimension(
+                    isWidthAdaptive() ? getBoundsRight() - getBoundsLeft() : MeasureSpec.getSize(widthMeasureSpec),
+                    needHide ? 0 : collapsedHeight
+            );
+            additionalPaddingHeight = 0;
+            return;
+        }
+        hgramDuplicateMeasured = false;
+        hgramMeasureRequestPending = false;
         updateSelectionTextPosition();
 
+        // A same-holder expand/clear resets totalHeight before the next bind. Rebuild only the
+        // normal text height here so reactions, media and selection state are not reset.
+        if (hgramShortChainPendingMeasure && totalHeight <= 0 && currentMessageObject != null
+                && (currentMessageObject.type == MessageObject.TYPE_TEXT
+                || currentMessageObject.type == MessageObject.TYPE_ARTICLE)) {
+            final int reactions = !reactionsLayoutInBubble.isEmpty ? reactionsLayoutInBubble.totalHeight : 0;
+            int timeRow = hasNewLineForTime ? dp(14) : 0;
+            if (currentMessageObject.hasCodeAtBottom || currentMessageObject.hasQuoteAtBottom
+                    || currentMessageObject.isGiveawayOrGiveawayResults()) {
+                timeRow = dp(18);
+            }
+            totalHeight = HgramShortMessageMerger.normalCellHeight(
+                    currentMessageObject.textHeight() + dp(19.5f),
+                    drawPinnedTop ? hgramStableNamesOffset : namesOffset,
+                    hgramShortFooterHeight(), reactions, timeRow);
+            hgramShortChainPendingMeasure = false;
+        }
+        if (hgramShortChainPendingMeasure && totalHeight > 0) {
+            hgramShortChainPendingMeasure = false;
+        }
         final int normHeight = starsPriceTopPadding + topicSeparatorTopPadding + suggestionOfferTopPadding + totalHeight + keyboardHeight + askBotForumBottomPadding + bottomActionPadding;
         int resultHeight = normHeight;
         ChatActivityDraftMessageMeasureController botDraftHeightController = getDraftMessageMeasureController();
@@ -17553,8 +18194,456 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     @SuppressLint("WrongCall")
     @Override
     protected void onDraw(Canvas canvas) {
+        if (isHgramCompactAlbumTail() && !isHgramCompactAlbumFooterCell()) {
+            return;
+        }
+        if (hgramShortCollapsed) {
+            if (hgramShortPrivate != HgramConfig.isAntiPeekActive()) requestLayout();
+            else drawHgramShortChain(canvas);
+            return;
+        }
+        HgramPostDeduplicator.PreparedPost preparedHgramPost = null;
+        MessageObject drawnHgramMessage = null;
+        if (HgramConfig.isSimilarPostDeduplicationEnabled() && hgramPostText != null && !hgramPostChecked) {
+            HgramPostDeduplicator deduplicator = HgramPostDeduplicator.getInstance(currentAccount);
+            preparedHgramPost = deduplicator.prepare(hgramPostText, hgramPostDialogId, SystemClock.elapsedRealtime());
+            hgramDuplicatePost = preparedHgramPost.match;
+            drawnHgramMessage = currentMessageObject;
+            hgramPostChecked = true;
+        }
+        boolean collapsed = isHgramDuplicateCollapsed();
+        if (collapsed != hgramDuplicateMeasured && !hgramMeasureRequestPending) {
+            hgramMeasureRequestPending = true;
+            post(() -> {
+                hgramMeasureRequestPending = false;
+                requestLayout();
+            });
+        }
+        if (collapsed) {
+            drawHgramDuplicatePost(canvas);
+            return;
+        }
         drawInternal(canvas);
+        if (preparedHgramPost != null && preparedHgramPost.match == null
+                && drawnHgramMessage != null && currentMessageObject == drawnHgramMessage) {
+            HgramPostDeduplicator.getInstance(currentAccount).rememberSeen(
+                    preparedHgramPost,
+                    hgramPostMessageId,
+                    getHgramSourceLabel(drawnHgramMessage),
+                    SystemClock.elapsedRealtime()
+            );
+        }
     }
+
+    private boolean isHgramAlbumActive() {
+        return HgramConfig.isCompactMediaAlbumsEnabled() && !isCompactMode() && groupMedia == null
+                && currentMessageObject != null && currentMessageObject.type != MessageObject.TYPE_PAID_MEDIA
+                && currentMessagesGroup != null && currentMessagesGroup.hgramCompactAlbum;
+    }
+
+    private void setupHgramAlbum(MessageObject messageObject) {
+        if (!isHgramCompactAlbumHead()) {
+            if (hgramAlbumReceivers != null) {
+                clearHgramAlbum();
+            }
+            return;
+        }
+        long groupId = currentMessagesGroup.messages.get(0).getGroupId();
+        int count = currentMessagesGroup.messages.size();
+        boolean reversed = currentMessagesGroup.reversed;
+        if (hgramAlbumReceivers != null && hgramAlbumGroupId == groupId
+                && hgramAlbumReversed == reversed && hgramAlbumReceivers.size() == count) {
+            return;
+        }
+        clearHgramAlbum();
+        hgramAlbumGroupId = groupId;
+        hgramAlbumReversed = reversed;
+        hgramAlbumIndex = 0;
+        hgramAlbumReceivers = new ArrayList<>(count);
+        hgramAlbumBlurReceivers = new ArrayList<>(count);
+        hgramAlbumPlayable = new boolean[count];
+        // The group may be laid out in reverse; receivers follow the visual card order.
+        for (int i = 0; i < count; i++) {
+            MessageObject message = currentMessagesGroup.messages.get(
+                    HgramAlbumState.messageIndex(i, count, reversed));
+            ImageReceiver receiver = new ImageReceiver(this);
+            receiver.setCurrentAccount(currentAccount);
+            receiver.setRoundRadius(AndroidUtilities.dp(9));
+            bindHgramAlbumReceiver(receiver, message);
+            hgramAlbumReceivers.add(receiver);
+            hgramAlbumPlayable[i] = message.isVideo() || message.isGif();
+            ImageReceiver blurredReceiver = new ImageReceiver(this);
+            blurredReceiver.setCurrentAccount(currentAccount);
+            blurredReceiver.setRoundRadius(AndroidUtilities.dp(9));
+            bindHgramAlbumReceiver(blurredReceiver, message, true);
+            hgramAlbumBlurReceivers.add(blurredReceiver);
+        }
+        if (attachedToWindow) {
+            attachHgramAlbumReceivers();
+        }
+    }
+
+    /** Message currently shown in the stack, so a tap opens the selected visual card. */
+    public MessageObject getHgramAlbumMessage() {
+        if (!isHgramAlbumActive() || hgramAlbumReceivers == null || hgramAlbumReceivers.isEmpty()) {
+            return null;
+        }
+        int count = currentMessagesGroup.messages.size();
+        int index = HgramAlbumState.messageIndex(hgramAlbumIndex, count, hgramAlbumReversed);
+        return index >= 0 && index < count ? currentMessagesGroup.messages.get(index) : null;
+    }
+
+    private void attachHgramAlbumReceivers() {
+        if (hgramAlbumReceivers != null) {
+            for (ImageReceiver receiver : hgramAlbumReceivers) receiver.onAttachedToWindow();
+        }
+        if (hgramAlbumBlurReceivers != null) {
+            for (ImageReceiver receiver : hgramAlbumBlurReceivers) receiver.onAttachedToWindow();
+        }
+    }
+
+    private void detachHgramAlbumReceivers() {
+        if (hgramAlbumReceivers != null) {
+            for (ImageReceiver receiver : hgramAlbumReceivers) receiver.onDetachedFromWindow();
+        }
+        if (hgramAlbumBlurReceivers != null) {
+            for (ImageReceiver receiver : hgramAlbumBlurReceivers) receiver.onDetachedFromWindow();
+        }
+    }
+
+    private void clearHgramAlbum() {
+        if (hgramAlbumAnimator != null) {
+            hgramAlbumAnimator.cancel();
+            hgramAlbumAnimator = null;
+        }
+        hgramAlbumOffset = 0;
+        hgramAlbumStartOffset = 0;
+        hgramAlbumDownX = 0;
+        hgramAlbumSwiping = false;
+        if (hgramAlbumReceivers != null) {
+            for (ImageReceiver receiver : hgramAlbumReceivers) {
+                receiver.clearImage();
+            }
+            hgramAlbumReceivers = null;
+        }
+        if (hgramAlbumBlurReceivers != null) {
+            for (ImageReceiver receiver : hgramAlbumBlurReceivers) receiver.clearImage();
+            hgramAlbumBlurReceivers = null;
+        }
+        hgramAlbumPlayable = null;
+        hgramAlbumGroupId = -1;
+        hgramAlbumReversed = false;
+        hgramAlbumIndex = 0;
+    }
+
+    private void bindHgramAlbumReceiver(ImageReceiver receiver, MessageObject message) {
+        bindHgramAlbumReceiver(receiver, message, false);
+    }
+
+    private void bindHgramAlbumReceiver(ImageReceiver receiver, MessageObject message, boolean forceBlur) {
+        if (message == null || message.messageOwner == null) {
+            return;
+        }
+        String filter = currentPhotoFilter;
+        if (filter == null) {
+            int w = (int) (photoImage.getImageWidth() / AndroidUtilities.density);
+            int h = (int) (photoImage.getImageHeight() / AndroidUtilities.density);
+            if (w <= 0 || h <= 0) {
+                w = Math.max(1, (int) (AndroidUtilities.displaySize.x * 0.6f / AndroidUtilities.density));
+                h = w;
+            }
+            filter = w + "_" + h;
+        }
+        String mainFilter = forceBlur || message.needDrawBluredPreview() ? filter + "_b1" : filter;
+        TLRPC.MessageMedia media = getMedia(message.messageOwner);
+        if (media instanceof TLRPC.TL_messageMediaPhoto && media.photo != null) {
+            TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(media.photo.sizes, AndroidUtilities.getPhotoSize());
+            TLRPC.PhotoSize thumb = FileLoader.getClosestPhotoSizeWithSize(media.photo.sizes, 40);
+            receiver.setImage(ImageLocation.getForPhoto(size, media.photo), mainFilter, ImageLocation.getForPhoto(thumb, media.photo), "b1", null, 0, "jpg", message, 1);
+        } else if (media != null && media.document != null) {
+            TLRPC.Document document = media.document;
+            TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, AndroidUtilities.getPhotoSize());
+            TLRPC.PhotoSize thumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
+            if (size != null) {
+                receiver.setImage(ImageLocation.getForDocument(size, document), mainFilter, ImageLocation.getForDocument(thumb, document), "b1", null, 0, "jpg", message, 1);
+            } else {
+                receiver.setImage(ImageLocation.getForDocument(document), mainFilter, null, null, null, 0, "jpg", message, 1);
+            }
+        }
+    }
+
+    private boolean isHgramCompactAlbumTail() {
+        return isHgramAlbumActive() && currentPosition != null
+                && HgramAlbumState.isTail(currentPosition.minX, currentPosition.minY);
+    }
+
+    private boolean isHgramCompactAlbumFooterCell() {
+        return isHgramCompactAlbumTail() && HgramAlbumState.isFooter(
+                true, currentPosition.last,
+                (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0,
+                (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0);
+    }
+
+    public boolean isHgramCompactAlbumHead() {
+        return isHgramAlbumActive() && currentPosition != null
+                && HgramAlbumState.isHead(currentPosition.minX, currentPosition.minY);
+    }
+
+    private boolean isHgramCompactAlbumMember() {
+        return isHgramAlbumActive();
+    }
+
+    public boolean isHgramStandaloneAlbumGroup() {
+        return isHgramAlbumActive();
+    }
+
+    public float getHgramAlbumFooterTop() {
+        final long frame = getDrawingTime();
+        if (frame != 0 && frame == hgramFooterFrame) {
+            return hgramFooterTop;
+        }
+        float top = Float.MAX_VALUE;
+        if (currentMessagesGroup != null && getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) getParent();
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                View child = parent.getChildAt(i);
+                if (!(child instanceof ChatMessageCell)) continue;
+                ChatMessageCell member = (ChatMessageCell) child;
+                if (member.currentMessagesGroup == currentMessagesGroup && member.isHgramCompactAlbumFooterCell()) {
+                    top = Math.min(top, member.getTop() + member.getPaddingTop());
+                }
+            }
+        }
+        final float result = top == Float.MAX_VALUE ? getBottom() - getPaddingBottom() : top;
+        hgramFooterFrame = frame;
+        hgramFooterTop = result;
+        return result;
+    }
+
+    public void drawHgramAlbumMetadataBackground(Canvas canvas, float left, float right, float bottom, boolean pinnedBottom, boolean selected) {
+        if (right <= left) return;
+        float top = getHgramAlbumFooterTop();
+        drawBackground(canvas, (int) left, (int) top, (int) right, (int) bottom,
+                false, pinnedBottom, selected, 0);
+    }
+
+    private boolean drawHgramAlbum(Canvas canvas) {
+        if (!isHgramAlbumActive() || hgramAlbumReceivers == null || hgramAlbumReceivers.isEmpty()) {
+            return false;
+        }
+        float x = photoImage.getImageX();
+        float y = photoImage.getImageY();
+        float width = photoImage.getImageWidth();
+        if (drawNameLayout && nameLayout != null) {
+            y = Math.max(y, nameY + nameLayout.getHeight() + dp(7));
+        }
+        float height = photoImage.getImageHeight();
+        float footerTop = getHgramAlbumFooterTop() - getTop() - getPaddingTop();
+        height = Math.min(height, footerTop - y);
+        if (width <= 0 || height < dp(90)) {
+            return false;
+        }
+        hgramAlbumRenderer.draw(canvas, hgramAlbumReceivers, hgramAlbumBlurReceivers, hgramAlbumPlayable,
+                hgramAlbumIndex, x, y, width, height, hgramAlbumOffset, AndroidUtilities.density,
+                0xcc000000, 0xffffffff, null);
+        return true;
+    }
+
+    private void settleHgramAlbum(HgramAlbumState.GestureDecision decision) {
+        final float from = hgramAlbumOffset;
+        final float to = decision.gesture == HgramAlbumState.Gesture.NONE
+                ? 0f : decision.targetOffset;
+        if (hgramAlbumAnimator != null) {
+            hgramAlbumAnimator.cancel();
+        }
+        final ValueAnimator animator = ValueAnimator.ofFloat(from, to);
+        animator.setDuration(decision.gesture == HgramAlbumState.Gesture.NONE ? 260 : 340);
+        animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        final boolean[] cancelled = {false};
+        animator.addUpdateListener(a -> {
+            if (hgramAlbumAnimator != a) {
+                return;
+            }
+            hgramAlbumOffset = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                cancelled[0] = true;
+                if (hgramAlbumAnimator == animation) {
+                    hgramAlbumAnimator = null;
+                    hgramAlbumOffset = 0;
+                    hgramAlbumStartOffset = 0;
+                    hgramAlbumDownX = 0;
+                    hgramAlbumSwiping = false;
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    invalidate();
+                }
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (hgramAlbumAnimator != animation) {
+                    return;
+                }
+                ((ValueAnimator) animation).removeAllUpdateListeners();
+                hgramAlbumAnimator = null;
+                hgramAlbumOffset = from;
+                if (!cancelled[0] && decision.gesture != HgramAlbumState.Gesture.NONE
+                        && hgramAlbumReceivers != null && !hgramAlbumReceivers.isEmpty()) {
+                    hgramAlbumIndex = HgramAlbumState.advance(
+                            hgramAlbumIndex, decision.indexDelta, hgramAlbumReceivers.size());
+                    HgramHaptics.play(HgramHapticProfile.PLACE_ALBUMS_SWIPE);
+                }
+                hgramAlbumOffset = 0;
+                hgramAlbumStartOffset = 0;
+                hgramAlbumDownX = 0;
+                hgramAlbumSwiping = false;
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
+                invalidate();
+            }
+        });
+        hgramAlbumAnimator = animator;
+        animator.start();
+    }
+
+    private void advanceHgramAlbum(int delta) {
+        if (hgramAlbumReceivers == null || hgramAlbumReceivers.isEmpty()) return;
+        hgramAlbumIndex = HgramAlbumState.advance(hgramAlbumIndex, delta, hgramAlbumReceivers.size());
+        hgramAlbumOffset = 0;
+        HgramHaptics.play(HgramHapticProfile.PLACE_ALBUMS_SWIPE);
+        if (hgramAlbumAnimator != null) {
+            hgramAlbumAnimator.cancel();
+            hgramAlbumAnimator = null;
+        }
+        invalidate();
+    }
+
+    boolean isHgramDuplicateCollapsed() {
+        return currentMessageObject != null && HgramFeedCollapseState.isCollapsed(
+                hgramContentReason,
+                hgramDuplicatePost,
+                HgramConfig.isCleanFeedFilterEnabled(),
+                HgramConfig.isSimilarPostDeduplicationEnabled(),
+                hgramDuplicateExpanded
+        );
+    }
+
+    private boolean isHgramDedupCandidate(MessageObject messageObject, String text) {
+        if (messageObject == null || messageObject.messageOwner == null
+                || messageObject.preview || messageObject.isSponsored()
+                || messageObject.messageOwner.action != null
+                || messageObject.type != MessageObject.TYPE_TEXT
+                || !messageObject.isFromChannel()
+                || text == null || text.length() < 80) {
+            return false;
+        }
+        long ageSeconds = ConnectionsManager.getInstance(currentAccount).getCurrentTime() - messageObject.messageOwner.date;
+        return ageSeconds >= -60 && ageSeconds <= HgramPostDeduplicator.RETENTION_MS / 1000L;
+    }
+
+    private boolean isHgramContentCandidate(MessageObject messageObject, String text) {
+        return messageObject != null && messageObject.messageOwner != null
+                && !messageObject.preview && !messageObject.isSponsored()
+                && messageObject.messageOwner.action == null
+                && messageObject.isFromChannel()
+                && text != null && text.length() >= 8;
+    }
+
+    private String getHgramPostText(MessageObject messageObject) {
+        if (messageObject == null) {
+            return "";
+        }
+        CharSequence text = messageObject.caption != null ? messageObject.caption : messageObject.messageText;
+        return text == null ? "" : text.toString();
+    }
+
+    private boolean hasHgramLinkEntity(MessageObject messageObject) {
+        if (messageObject == null || messageObject.messageOwner == null || messageObject.messageOwner.entities == null) {
+            return false;
+        }
+        for (TLRPC.MessageEntity entity : messageObject.messageOwner.entities) {
+            if (entity instanceof TLRPC.TL_messageEntityUrl || entity instanceof TLRPC.TL_messageEntityTextUrl
+                    || entity instanceof TLRPC.TL_messageEntityEmail) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String getHgramSourceLabel(MessageObject messageObject) {
+        long dialogId = messageObject.getDialogId();
+        TLRPC.Chat chat = dialogId < 0 ? MessagesController.getInstance(currentAccount).getChat(-dialogId) : null;
+        if (chat == null) {
+            return LocaleController.getString(R.string.HgramUnknownChannel);
+        }
+        if (!TextUtils.isEmpty(chat.username)) {
+            return "@" + chat.username;
+        }
+        return chat.title;
+    }
+
+    private void expandHgramDuplicatePost() {
+        if (!isHgramDuplicateCollapsed()) {
+            return;
+        }
+        hgramDuplicateExpanded = true;
+        requestLayout();
+        invalidate();
+    }
+
+    private CharSequence getHgramDuplicateTitle() {
+        if (hgramDuplicatePost != null && HgramConfig.isSimilarPostDeduplicationEnabled()) {
+            return LocaleController.formatString(R.string.HgramSimilarPost, hgramDuplicatePost.sourceLabel);
+        }
+        if (hgramContentReason == HgramContentHeuristics.Reason.ADVERTISEMENT) {
+            return LocaleController.getString(R.string.HgramFilteredAdvertisement);
+        }
+        return LocaleController.getString(R.string.HgramFilteredClickbait);
+    }
+
+    CharSequence getHgramCollapsedAccessibilityText() {
+        return TextUtils.concat(
+                getHgramDuplicateTitle(),
+                "\n",
+                LocaleController.getString(R.string.HgramTapToExpand)
+        );
+    }
+
+    private void drawHgramDuplicatePost(Canvas canvas) {
+        final float left = dp(16);
+        final float right = getMeasuredWidth() - dp(16);
+        final float top = getStarsPriceTopPadding() + suggestionOfferTopPadding + getTopicSeparatorTopPadding() + dp(3);
+        final float bottom = Math.min(getMeasuredHeight(), top + dp(56));
+        hgramDuplicateBounds.set(left, top, right, bottom);
+        final RectF bounds = hgramDuplicateBounds;
+        boolean outgoing = currentMessageObject.isOutOwner();
+        hgramDuplicateBackgroundPaint.setColor(getThemedColor(outgoing ? Theme.key_chat_outBubble : Theme.key_chat_inBubble));
+        canvas.drawRoundRect(bounds, dp(14), dp(14), hgramDuplicateBackgroundPaint);
+
+        hgramDuplicateTextPaint.setColor(getThemedColor(outgoing ? Theme.key_chat_messageTextOut : Theme.key_chat_messageTextIn));
+        hgramDuplicateTextPaint.setTypeface(Theme.chat_msgTextPaint.getTypeface());
+        hgramDuplicateTextPaint.setTextSize(dp(14));
+        CharSequence title = TextUtils.ellipsize(
+                getHgramDuplicateTitle(), hgramDuplicateTextPaint,
+                Math.max(0, bounds.width() - dp(28)), TextUtils.TruncateAt.END
+        );
+        canvas.drawText(title, 0, title.length(), bounds.left + dp(14), bounds.top + dp(25), hgramDuplicateTextPaint);
+
+        hgramDuplicateTextPaint.setColor(getThemedColor(outgoing ? Theme.key_chat_outTimeText : Theme.key_chat_inTimeText));
+        hgramDuplicateTextPaint.setTextSize(dp(12));
+        CharSequence hint = TextUtils.ellipsize(
+                LocaleController.getString(R.string.HgramTapToExpand), hgramDuplicateTextPaint,
+                Math.max(0, bounds.width() - dp(28)), TextUtils.TruncateAt.END
+        );
+        canvas.drawText(hint, 0, hint.length(), bounds.left + dp(14), bounds.top + dp(44), hgramDuplicateTextPaint);
+    }
+
     public void drawInternal(Canvas canvas) {
         if (currentMessageObject == null) {
             return;
@@ -18164,7 +19253,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             roundVideoPlayPipFloat.set(0, true);
         }
 
-        if ((drawBackground || transitionParams.animateDrawBackground) && currentBackgroundDrawable != null && (currentPosition == null || isDrawSelectionBackground() && (currentMessageObject.isMusic() || currentMessageObject.isDocument())) && !(enterTransitionInProgress && !currentMessageObject.isVoice())) {
+        boolean standaloneHgramAlbum = isHgramCompactAlbumMember();
+        if ((drawBackground || transitionParams.animateDrawBackground) && currentBackgroundDrawable != null && !standaloneHgramAlbum && (currentPosition == null || isDrawSelectionBackground() && (currentMessageObject.isMusic() || currentMessageObject.isDocument())) && !(enterTransitionInProgress && !currentMessageObject.isVoice())) {
             float alphaInternal = this.alphaInternal;
             if (fromParent) {
                 alphaInternal *= getAlpha();
@@ -18316,6 +19406,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public boolean drawBackgroundInParent() {
+        if (hgramShortCollapsed) return false;
         if (canDrawBackgroundInParent && currentMessageObject != null && currentMessageObject.isOutOwner()) {
             return getThemedColor(Theme.key_chat_outBubbleGradient1) != 0;
         }
@@ -18449,6 +19540,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public boolean hasOutboundsContent() {
+        if (hgramShortCollapsed) return false;
         if (xyz.nextalone.nagram.hgram.HgramConfig.isAntiPeekActive() && currentMessageObject != null) {
             return true;
         }
@@ -18489,6 +19581,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             reactionsLayoutInBubble.hasOverlay() ||
             (!transitionParams.transitionBotButtons.isEmpty() && transitionParams.animateBotButtonsChanged) ||
             !botButtons.isEmpty() ||
+            drawSummarizeButton ||
             drawSideButton != 0 ||
             drawNameLayout && nameLayout != null && currentNameEmojiStatusDrawable != null && !currentNameEmojiStatusDrawable.isEmpty() ||
             animatedEmojiStack != null && !animatedEmojiStack.holders.isEmpty() ||
@@ -18888,6 +19981,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
         }
 
+        drawSummarizeButton = computeDrawSummarizeButton();
         drawSideButton(canvas);
         drawHgramAntiPeekCover(canvas);
         drawSummarizeButton(canvas);
@@ -19092,7 +20186,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public void drawSideButton(Canvas canvas, boolean fromQuickShare) {
-        if (hideSideButtonByQuickShare && !fromQuickShare || drawSideButton == 0) {
+        if (hideSideButtonByQuickShare && !fromQuickShare
+                || (drawSideButton == 0 && !drawSummarizeButton)
+                || isHgramDuplicateCollapsed()) {
             return;
         }
 
@@ -19168,6 +20264,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
         }
         sideButtonVisible = true;
+        if (drawSideButton == 0) {
+            // The summarize button owns this slot; do not draw a share/comment circle.
+            if (sideStartX + dp(32) >= getMeasuredWidth()) {
+                sideButtonVisible = false;
+            }
+            return;
+        }
         if (drawSideButton == 3) {
             if (!(enterTransitionInProgress && !currentMessageObject.isVoice())) {
                 drawCommentButton(canvas, 1f);
@@ -19265,42 +20368,217 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
     }
 
+    private boolean computeDrawSummarizeButton() {
+        final MessageObject m = currentMessageObject;
+        if (m == null || m.messageOwner == null) return false;
+        if (!xyz.nextalone.nagram.hgram.HgramSummaryButtonState.isContextVisible(
+                isCompactMode(), hgramShortChain != null,
+                xyz.nextalone.nagram.hgram.HgramSummarizer.isSecretChatMessage(m))) {
+            return false;
+        }
+        return xyz.nextalone.nagram.hgram.HgramSummaryButtonState.isVisible(
+                hgramSummaryAllowed,
+                xyz.nextalone.nagram.hgram.HgramVoiceSummarizer.isSummarizeButtonVisible(m),
+                m.messageOwner.summarizedOpen && m.messageOwner.summaryText != null,
+                hgramSummaryAllowed && xyz.nextalone.nagram.hgram.HgramSummarizer.canSummarize(m, null, true),
+                TranslateController.isSummarizable(m));
+    }
+
+    private boolean isInHgramSideButton(float x, float y) {
+        if (!sideButtonVisible || drawSideButton == 0) return false;
+        updateHgramSideTouchRect();
+        return hgramSideTouchRect.contains(x, y);
+    }
+
     private SummaryIcon summarizeIcon;
     private int summarizeIconLastColor;
     public void drawSummarizeButton(Canvas canvas) {
-        summarizeButtonX = sideStartX;
-        summarizeButtonY = getPaddingTop() + dp(8);
-        summarizeButtonY = Math.max(Math.min(-childPosition2 + dp(4), sideStartY - dp(42)), summarizeButtonY);
+        updateHgramSummarizeButtonBounds();
+        drawHgramSummarizeButton(canvas);
+    }
 
-        if (drawSummarizeButton && sideButtonVisible) {
-            rect.set(summarizeButtonX, summarizeButtonY, summarizeButtonX + dp(32), summarizeButtonY + dp(32));
+    private void drawHgramSummarizeButton(Canvas canvas) {
+        if (!drawSummarizeButton || hgramSummarizeButtonBounds.isEmpty()) return;
+        rect.set(hgramSummarizeButtonBounds);
+        summarizeButtonX = rect.left;
+        summarizeButtonY = rect.top;
+        final float radius = Math.min(dp(16), rect.width() / 2f);
 
-            applyServiceShaderMatrix();
-            canvas.drawRoundRect(rect, dp(16), dp(16), getThemedPaint(sideButtonPressed ? Theme.key_paint_chatActionBackgroundSelected : Theme.key_paint_chatActionBackground));
-            if (hasGradientService()) {
-                canvas.drawRoundRect(rect, dp(16), dp(16), Theme.chat_actionBackgroundGradientDarkenPaint);
-            }
-
-            if (summarizeIcon == null) {
-                summarizeIcon = new SummaryIcon(this);
-            }
-            final int summarizeIconColor = isCompactMode() ? getThemedColor(Theme.key_chat_compact_actionIcon) : 0;
-            if (summarizeIconLastColor != summarizeIconColor) {
-                summarizeIconLastColor = summarizeIconColor;
-                summarizeIcon.setColorFilter(summarizeIconColor == 0 ? null : new PorterDuffColorFilter(summarizeIconColor, PorterDuff.Mode.SRC_IN));
-            }
-            final MessageObject msg = getMessageObject();
-            final boolean open = msg != null && msg.messageOwner != null && msg.messageOwner.summarizedOpen
-                    || xyz.nextalone.nagram.hgram.HgramVoiceSummarizer.isShowing(msg)
-                    || xyz.nextalone.nagram.hgram.HgramSummarizer.isLocalSummaryOpen(msg);
-            summarizeIcon.set(open);
-            summarizeIcon.setLoading(xyz.nextalone.nagram.hgram.HgramSummaryButtonState.isLoading(
-                    drawSummarizeButton,
-                    xyz.nextalone.nagram.hgram.HgramSummarizer.isInFlight(msg)
-                            || xyz.nextalone.nagram.hgram.HgramVoiceSummarizer.isInFlight(msg), open));
-            setDrawableBounds(summarizeIcon, summarizeButtonX + dp(16) - summarizeIcon.getIntrinsicWidth() / 2f, summarizeButtonY + dp(16) - summarizeIcon.getIntrinsicHeight() / 2f);
-            summarizeIcon.draw(canvas);
+        applyServiceShaderMatrix();
+        canvas.drawRoundRect(rect, radius, radius, getThemedPaint(
+                (summarizeButtonPressed || sideButtonPressed)
+                        ? Theme.key_paint_chatActionBackgroundSelected
+                        : Theme.key_paint_chatActionBackground));
+        if (hasGradientService()) {
+            canvas.drawRoundRect(rect, radius, radius, Theme.chat_actionBackgroundGradientDarkenPaint);
         }
+
+        if (summarizeIcon == null) {
+            summarizeIcon = new SummaryIcon(this);
+        }
+        final int summarizeIconColor = isCompactMode() ? getThemedColor(Theme.key_chat_compact_actionIcon) : 0;
+        if (summarizeIconLastColor != summarizeIconColor) {
+            summarizeIconLastColor = summarizeIconColor;
+            summarizeIcon.setColorFilter(summarizeIconColor == 0 ? null : new PorterDuffColorFilter(summarizeIconColor, PorterDuff.Mode.SRC_IN));
+        }
+        final MessageObject msg = getMessageObject();
+        final boolean open = msg != null && msg.messageOwner != null && msg.messageOwner.summarizedOpen
+                || xyz.nextalone.nagram.hgram.HgramVoiceSummarizer.isShowing(msg)
+                || xyz.nextalone.nagram.hgram.HgramSummarizer.isLocalSummaryOpen(msg);
+        summarizeIcon.set(open);
+        final boolean loading = xyz.nextalone.nagram.hgram.HgramSummaryButtonState.isLoading(
+                drawSummarizeButton,
+                xyz.nextalone.nagram.hgram.HgramSummarizer.isInFlight(msg)
+                        || xyz.nextalone.nagram.hgram.HgramVoiceSummarizer.isInFlight(msg), open);
+        summarizeIcon.setLoading(loading);
+        final float iconWidth = summarizeIcon.getIntrinsicWidth();
+        final float iconHeight = summarizeIcon.getIntrinsicHeight();
+        final float maxIconSize = Math.max(1, rect.width() - dp(8));
+        final float iconScale = Math.min(1f, Math.min(
+                maxIconSize / Math.max(1, iconWidth), maxIconSize / Math.max(1, iconHeight)));
+        final int iconSave = canvas.save();
+        canvas.translate(rect.centerX(), rect.centerY());
+        canvas.scale(iconScale, iconScale);
+        summarizeIcon.setBounds((int) (-iconWidth / 2f), (int) (-iconHeight / 2f),
+                (int) (iconWidth / 2f), (int) (iconHeight / 2f));
+        summarizeIcon.draw(canvas);
+        canvas.restoreToCount(iconSave);
+        if (loading) {
+            invalidate();
+        }
+    }
+
+    /** True while the ✨ button owns a request; taps are consumed without a second request. */
+    private boolean isHgramSummarizeLoading() {
+        return xyz.nextalone.nagram.hgram.HgramSummarizer.isInFlight(currentMessageObject)
+                || xyz.nextalone.nagram.hgram.HgramVoiceSummarizer.isInFlight(currentMessageObject);
+    }
+
+    private void updateHgramSummarizeButtonBounds() {
+        hgramSummarizeButtonBounds.setEmpty();
+        hgramSummarizeHitRect.setEmpty();
+        hgramSummarizeTier = 0;
+        if (currentMessageObject == null || !drawSummarizeButton) return;
+        float reactions = 0;
+        if (currentMessageObject.shouldDrawReactions() && !reactionsLayoutInBubble.isSmall) {
+            reactions = reactionsLayoutInBubble.getCurrentTotalHeight(transitionParams.animateChangeProgress);
+        }
+        float bubbleTop = backgroundDrawableTop;
+        float bubbleBottom = backgroundDrawableBottom;
+        if (bubbleBottom <= bubbleTop) {
+            bubbleTop = 0;
+            bubbleBottom = layoutHeight + transitionParams.deltaBottom;
+        }
+        // backgroundDrawableRight is a width: resolve the absolute right edge once and reuse it.
+        final float bubbleLeft = backgroundDrawableLeft;
+        final float bubbleRight = bubbleLeft + backgroundDrawableRight;
+        hgramSummarizeTier = xyz.nextalone.nagram.hgram.HgramSummarizer.summarizeBoundsInBubble(
+                hgramSummarizeButtonBounds, getMeasuredWidth(), bubbleLeft, bubbleRight,
+                bubbleTop, bubbleBottom, reactions, getHeight(), dp(32), dp(8), dp(2),
+                currentMessageObject.isOutOwner(), 0f);
+        avoidHgramSummarizeSideButton(bubbleLeft, bubbleRight, bubbleTop, bubbleBottom, reactions);
+        finalizeHgramSummarizeButtonBounds(bubbleLeft, bubbleTop, bubbleRight, bubbleBottom, reactions);
+    }
+
+    /** Exact touch rectangle of the Share/side button, shared by placement and dispatch. */
+    private void updateHgramSideTouchRect() {
+        hgramSideTouchRect.set(
+                sideStartX - dp(24),
+                sideStartY - dp(drawSummarizeButton ? 6 : 24),
+                sideStartX + dp(40),
+                sideStartY + dp(38
+                        + (drawSideButton == 3 && commentLayout != null ? 18 : 0)
+                        + (drawSideButton2 == SIDE_BUTTON_SPONSORED_MORE ? 38 : 0)));
+    }
+
+    /**
+     * Never leave the summarize button over bubble text, reactions or the side-button touch area.
+     * Touch slop is clipped at blockers; an actual button conflict hides the button.
+     */
+    private void finalizeHgramSummarizeButtonBounds(float bubbleLeft, float bubbleTop,
+                                                    float bubbleRight, float bubbleBottom,
+                                                    float reactionsHeight) {
+        hgramSummarizeHitRect.setEmpty();
+        if (!drawSummarizeButton || hgramSummarizeButtonBounds.isEmpty()) return;
+        updateHgramSideTouchRect();
+        hgramSummarizeHitRect.set(hgramSummarizeButtonBounds);
+        hgramSummarizeHitRect.inset(-dp(4), -dp(4));
+        if (sideButtonVisible && drawSideButton != 0) {
+            if (RectF.intersects(hgramSummarizeButtonBounds, hgramSideTouchRect)) {
+                hideHgramSummarizeButton();
+                return;
+            }
+            clipHgramSummarizeTouchRect(hgramSummarizeHitRect, hgramSideTouchRect);
+        }
+        if (bubbleRight > bubbleLeft && bubbleBottom > bubbleTop) {
+            final float pad = dp(1);
+            hgramSummarizeBubbleRect.set(bubbleLeft - pad, bubbleTop - pad,
+                    bubbleRight + pad, bubbleBottom + pad);
+            if (RectF.intersects(hgramSummarizeButtonBounds, hgramSummarizeBubbleRect)) {
+                hideHgramSummarizeButton();
+                return;
+            }
+            clipHgramSummarizeTouchRect(hgramSummarizeHitRect, hgramSummarizeBubbleRect);
+            if (reactionsHeight > 0) {
+                hgramSummarizeReactionsRect.set(bubbleLeft - pad, bubbleBottom - pad,
+                        bubbleRight + pad, bubbleBottom + reactionsHeight + pad);
+                if (RectF.intersects(hgramSummarizeButtonBounds, hgramSummarizeReactionsRect)) {
+                    hideHgramSummarizeButton();
+                    return;
+                }
+                clipHgramSummarizeTouchRect(hgramSummarizeHitRect, hgramSummarizeReactionsRect);
+            }
+        }
+        if (hgramSummarizeHitRect.isEmpty()) {
+            hideHgramSummarizeButton();
+        }
+    }
+
+    private static void clipHgramSummarizeTouchRect(RectF hit, RectF blocker) {
+        xyz.nextalone.nagram.hgram.HgramSummarizer.clipTouchRect(hit, blocker);
+    }
+
+    private void hideHgramSummarizeButton() {
+        drawSummarizeButton = false;
+        hgramSummarizeButtonBounds.setEmpty();
+        hgramSummarizeHitRect.setEmpty();
+        hgramSummarizeTier = 4;
+    }
+
+    private void avoidHgramSummarizeSideButton(float bubbleLeft, float bubbleRight,
+                                               float bubbleTop, float bubbleBottom, float reactions) {
+        if (!sideButtonVisible || drawSideButton == 0 || hgramSummarizeButtonBounds.isEmpty()) return;
+        if (!hgramSummarizeButtonOverlapsSide()) return;
+        final float left = hgramSummarizeButtonBounds.left;
+        final float size = hgramSummarizeButtonBounds.width();
+        final int mirroredTier = xyz.nextalone.nagram.hgram.HgramSummarizer.summarizeBoundsInBubble(
+                hgramSummarizeButtonBounds, getMeasuredWidth(), bubbleLeft, bubbleRight,
+                bubbleTop, bubbleBottom, reactions, getHeight(), dp(32), dp(8), dp(2),
+                !currentMessageObject.isOutOwner(), 0f);
+        if (mirroredTier != 0 && !hgramSummarizeButtonOverlapsSide()) {
+            hgramSummarizeTier = mirroredTier;
+            return;
+        }
+        final float gap = dp(2);
+        float top = hgramSideTouchRect.top - size - gap;
+        if (top < dp(2)) {
+            top = hgramSideTouchRect.bottom + gap;
+        }
+        final float clampedLeft = Math.max(dp(2), Math.min(left, getMeasuredWidth() - size - dp(2)));
+        top = Math.max(dp(2), Math.min(top, getHeight() - size - dp(2)));
+        hgramSummarizeButtonBounds.set(clampedLeft, top, clampedLeft + size, top + size);
+        hgramSummarizeTier = 4;
+    }
+
+    private boolean hgramSummarizeButtonOverlapsSide() {
+        if (!sideButtonVisible || drawSideButton == 0 || hgramSummarizeButtonBounds.isEmpty()) return false;
+        updateHgramSideTouchRect();
+        return RectF.intersects(hgramSummarizeButtonBounds, hgramSideTouchRect);
+    }
+
+    private boolean isInHgramSummarizeButton(float x, float y) {
+        return drawSummarizeButton && !hgramSummarizeHitRect.isEmpty()
+                && hgramSummarizeHitRect.contains(x, y);
     }
 
     public float getSideButtonStartX() {
@@ -21287,7 +22565,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (currentPosition != null && (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) == 0 && !currentMessagesGroup.hasSibling) {
             endX += dp(14);
         }
-        drawCommentLayout(canvas, alpha);
+        if (!isHgramStandaloneAlbumGroup()) {
+            drawCommentLayout(canvas, alpha);
+        }
 
         if (captionLayout == null || selectionOnly && links.isEmpty() || (currentMessageObject.deleted && !drawingToBitmap && currentPosition != null) || alpha == 0) {
             return;
@@ -21537,6 +22817,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public boolean shouldDrawTimeOnMedia() {
+        if (isHgramStandaloneAlbumGroup()) return false;
         if (overideShouldDrawTimeOnMedia != 0) {
             return overideShouldDrawTimeOnMedia == 1;
         }
@@ -21861,6 +23142,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             } else {
                 timeYOffset = -(drawCommentButton ? (isCompactLayout() ? getCommentButtonHeight() : dp(43)) : 0);
             }
+            timeYOffset -= hgramShortFooterHeight();
             float additionalX = -timeLayout.getLineLeft(0);
             if (currentMessageObject.shouldDrawReactions() && reactionsLayoutInBubble.isSmall) {
                 updateReactionLayoutPosition();
@@ -23465,6 +24747,28 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     @Override
     public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (action == AccessibilityNodeInfo.ACTION_CLICK && isHgramDuplicateCollapsed()) {
+            if (!HgramConfig.isAntiPeekActive()) {
+                expandHgramDuplicatePost();
+            }
+            return true;
+        }
+        if (action == HGRAM_ACTION_COLLAPSE && hgramShortChain != null
+                && hgramShortToggle != null && currentMessageObject != null
+                && currentMessageObject.getId() == hgramShortChain.anchorId) {
+            hgramShortToggle.run();
+            return true;
+        }
+        if (action == HGRAM_ACTION_ALBUM_NEXT && isHgramAlbumActive()
+                && hgramAlbumReceivers != null && hgramAlbumReceivers.size() > 1) {
+            advanceHgramAlbum(1);
+            return true;
+        }
+        if (action == HGRAM_ACTION_ALBUM_PREV && isHgramAlbumActive()
+                && hgramAlbumReceivers != null && hgramAlbumReceivers.size() > 1) {
+            advanceHgramAlbum(-1);
+            return true;
+        }
         if (delegate != null && delegate.onAccessibilityAction(action, arguments)) {
             return false;
         }
@@ -23570,8 +24874,58 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     @Override
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
+        if (!hgramShortCollapsed && isHgramDuplicateCollapsed()) {
+            final boolean antiPeek = HgramConfig.isAntiPeekActive();
+            final CharSequence label = antiPeek
+                    ? LocaleController.getString(R.string.HgramAntiPeekHidden)
+                    : getHgramCollapsedAccessibilityText();
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                info.setContentDescription(label);
+            } else {
+                info.setText(label);
+            }
+            info.setEnabled(true);
+            info.setClickable(!antiPeek);
+            if (!antiPeek) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                        AccessibilityNodeInfo.ACTION_CLICK,
+                        LocaleController.getString(R.string.HgramTapToExpand)));
+            }
+            return;
+        }
         if (xyz.nextalone.nagram.hgram.HgramConfig.isAntiPeekActive()) {
             info.setContentDescription(LocaleController.getString(R.string.HgramAntiPeekHidden));
+        }
+        if (hgramShortChain != null && hgramShortToggle != null
+                && currentMessageObject != null
+                && currentMessageObject.getId() == hgramShortChain.anchorId) {
+            final CharSequence toggleLabel = hgramShortCollapsed
+                    ? LocaleController.getString(R.string.HgramShortMergeExpand)
+                    : hgramShortCollapseText;
+            if (toggleLabel != null) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                        HGRAM_ACTION_COLLAPSE, toggleLabel));
+            }
+        }
+        if (isHgramAlbumActive() && hgramAlbumReceivers != null && hgramAlbumReceivers.size() > 1) {
+            final int count = hgramAlbumReceivers.size();
+            final int current = HgramAlbumState.wrap(hgramAlbumIndex, count);
+            final MessageObject albumMessage = getHgramAlbumMessage();
+            final boolean gif = albumMessage != null && albumMessage.isGif();
+            final boolean video = albumMessage != null && albumMessage.isVideo();
+            final CharSequence description = LocaleController.formatString(
+                    gif ? R.string.HgramAlbumGifOf
+                            : video ? R.string.HgramAlbumVideoOf : R.string.HgramAlbumPhotoOf,
+                    current + 1, count);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                info.setStateDescription(description);
+            } else {
+                info.setContentDescription(description);
+            }
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                    HGRAM_ACTION_ALBUM_NEXT, LocaleController.getString(R.string.HgramAlbumNext)));
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                    HGRAM_ACTION_ALBUM_PREV, LocaleController.getString(R.string.HgramAlbumPrevious)));
         }
     }
 
@@ -24246,7 +25600,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         canvas.drawRoundRect(AndroidUtilities.rectTmp, radius, radius, compactScrimPaint);
     }
 
-    boolean isCompactLayout() {
+    public boolean isCompactLayout() {
         return isCompactIn();
     }
 
@@ -24334,11 +25688,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     protected boolean drawPhotoImage(Canvas canvas) {
+        if (isHgramCompactAlbumFooterCell()) {
+            return true;
+        }
         if (xyz.nextalone.nagram.hgram.HgramConfig.isAntiPeekActive()) {
             hgramCoverPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
             AndroidUtilities.rectTmp.set(photoImage.getImageX(), photoImage.getImageY(), photoImage.getImageX2(), photoImage.getImageY2());
             canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(8), dp(8), hgramCoverPaint);
             // The cover is the whole media: suppress the document/file fallback that would draw over it.
+            return true;
+        }
+        if (drawHgramAlbum(canvas)) {
             return true;
         }
         if (currentMessageObject != null && currentMessageObject.isLivePhoto()) {

@@ -314,6 +314,7 @@ public class ApplicationLoader extends Application {
         if (user != null) {
             MessagesController.getInstance(account).putUser(user, true);
         }
+        xyz.nextalone.nagram.hgram.HgramDcAddressCache.prepareAccount(account);
         Utilities.stageQueue.postRunnable(() -> {
             SendMessagesHelper.getInstance(account).checkUnsentMessages();
             ContactsController.getInstance(account).checkAppAccount();
@@ -414,6 +415,21 @@ public class ApplicationLoader extends Application {
             applicationContext = getApplicationContext();
         }
 
+        // The isolated speech-to-text process only needs native libraries and a handler. Full app
+        // startup (prefs, Locale, UI helpers) is unnecessary there and can prevent the service
+        // from coming up, especially on cold background starts.
+        if (xyz.nextalone.nagram.hgram.HgramProcessEnvironment.isSttProcess()) {
+            try {
+                NativeLoader.initNativeLibs(applicationContext);
+                ConnectionsManager.native_setJava(false);
+            } catch (Throwable t) {
+                xyz.nextalone.nagram.hgram.HgramProcessEnvironment.markSttNativeInitFailed();
+                FileLog.e(t);
+            }
+            applicationHandler = new Handler(applicationContext.getMainLooper());
+            return;
+        }
+
         Utilities.stageQueue.postRunnable(() -> SignturesKt.checkMT(this));
 
         preloadSharedPreferences();
@@ -459,6 +475,7 @@ public class ApplicationLoader extends Application {
 
         LauncherIconController.tryFixLauncherIconIfNeeded();
         ProxyRotationController.init();
+        tw.nekomimi.nekogram.helpers.AyuFilter.clearCache();
 
         //if (BuildConfig.DEBUG_PRIVATE_VERSION) {
         //    Choreographer60FpsContent.getInstance().addFrameCallback(debugEverySecondChecks, 1);
@@ -641,6 +658,13 @@ public class ApplicationLoader extends Application {
     }
 
     public static boolean isConnectionSlow() {
+        final int hgramMode = xyz.nextalone.nagram.hgram.HgramConfig.getWeakNetworkMode();
+        if (hgramMode == xyz.nextalone.nagram.hgram.HgramConfig.WEAK_NETWORK_ALWAYS) {
+            return true;
+        }
+        if (hgramMode == xyz.nextalone.nagram.hgram.HgramConfig.WEAK_NETWORK_OFF) {
+            return false;
+        }
         try {
             ensureCurrentNetworkGet(false);
             if (currentNetworkInfo != null && currentNetworkInfo.getType() == ConnectivityManager.TYPE_MOBILE) {

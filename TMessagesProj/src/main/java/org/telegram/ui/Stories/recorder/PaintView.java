@@ -1958,9 +1958,8 @@ public class PaintView extends SizeNotifierFrameLayoutPhoto implements IPhotoPai
                         return false;
                     }
                     if (widgetsCount >= MessagesController.getInstance(currentAccount).storiesSuggestedReactionsLimitPremium) {
-                        try {
-                            container.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                        } catch (Exception ignored) {}
+                        xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                                xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CAMERA_PAINT);
                         BulletinFactory.of(container, resourcesProvider).createSimpleBulletin(R.raw.chats_infotip,
                                 getString("LimitReached", R.string.LimitReached),
                                 LocaleController.formatPluralString("StoryReactionsWidgetLimit2", MessagesController.getInstance(currentAccount).storiesSuggestedReactionsLimitPremium)
@@ -2026,7 +2025,8 @@ public class PaintView extends SizeNotifierFrameLayoutPhoto implements IPhotoPai
             } else if (widgetId == EmojiBottomSheet.WIDGET_LINK) {
                 if (!UserConfig.getInstance(currentAccount).isPremium()) {
                     try {
-                        alert.container.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                                xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CAMERA_PAINT);
                     } catch (Exception ignored) {}
                     BulletinFactory.of(alert.container, resourcesProvider).createSimpleBulletin(R.raw.star_premium_2,
                         AndroidUtilities.premiumText(getString(R.string.StoryLinkPremium), () -> {

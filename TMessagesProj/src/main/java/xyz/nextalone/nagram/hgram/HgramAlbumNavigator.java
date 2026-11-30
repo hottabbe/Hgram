@@ -3,11 +3,11 @@ package xyz.nextalone.nagram.hgram;
 /**
  * Pure index mapping for album navigation inside {@code PhotoViewer}.
  *
- * <p>In a chat {@code imagesArr} is ordered newest to oldest, while the album grid is laid out
- * oldest to newest from left to right. {@code mediaMode} describes the array: {@code false} for
- * a chat (newest to oldest), {@code true} for the media tab (oldest to newest). The navigator
- * maps a swipe direction to the visually adjacent grid cell and never leaves the current
- * {@code grouped_id}, so the viewer cannot jump to media of another message from inside an album.</p>
+ * <p>In a chat {@code imagesArr} is ordered oldest to newest, matching the album grid left to
+ * right. {@code mediaMode} describes the array: {@code false} for a chat (oldest to newest),
+ * {@code true} for the media tab (oldest to newest). The navigator maps a swipe direction to the
+ * visually adjacent grid cell and never leaves the current {@code grouped_id}, so the viewer
+ * cannot jump to media of another message from inside an album.</p>
  *
  * <p>Results are either a valid array index, {@link #CLOSE} when the viewer has reached the edge
  * of the album or of the flat array, or {@link #NO_MOVE} when the neighbour exists but the caller
@@ -27,6 +27,9 @@ public final class HgramAlbumNavigator {
     /** Alias used by the viewer's left-edge gesture path. */
     public static final int DIRECTION_BACKWARD = DIRECTION_BACK;
 
+    /** Chat imagesArr is oldest to newest, so the array step is not mirrored. */
+    private static final int CHAT_ALBUM_STEP = 1;
+
     private HgramAlbumNavigator() {
     }
 
@@ -45,8 +48,8 @@ public final class HgramAlbumNavigator {
             int flat = currentIndex + (direction > 0 ? 1 : -1);
             return flat >= 0 && flat < size ? flat : CLOSE;
         }
-        // Chat album arrays are newest -> oldest, so the right neighbour has a lower index.
-        int target = currentIndex + (direction > 0 ? -1 : 1);
+        // Chat album arrays are oldest -> newest, so the right neighbour has a higher index.
+        int target = currentIndex + (direction > 0 ? CHAT_ALBUM_STEP : -CHAT_ALBUM_STEP);
         if (target < 0 || target >= size || groupedIds == null || target >= groupedIds.length) {
             return CLOSE;
         }
@@ -69,9 +72,9 @@ public final class HgramAlbumNavigator {
 
     /**
      * Flat neighbour to use when the album-aware move reaches a group edge but the viewer's
-     * {@code imagesArr} still contains the adjacent chat photo. Chat albums are mirrored in the
-     * grid, so leaving one keeps the same visual direction (index decrease for forward); the
-     * media tab and ungrouped chat photos keep the usual array step.
+     * {@code imagesArr} still contains the adjacent chat photo. Chat arrays are oldest to newest,
+     * so leaving an album uses the same array step as the grid; the media tab keeps its usual
+     * array step.
      *
      * @return a valid flat index or {@link #CLOSE} at the real edge of {@code imagesArr}
      */
@@ -82,7 +85,7 @@ public final class HgramAlbumNavigator {
         }
         final long groupId = groupedIds != null && currentIndex < groupedIds.length
                 ? groupedIds[currentIndex] : 0L;
-        final int step = !mediaMode && groupId != 0L ? -direction : direction;
+        final int step = !mediaMode && groupId != 0L ? direction * CHAT_ALBUM_STEP : direction;
         final int flat = currentIndex + (step > 0 ? 1 : -1);
         return flat >= 0 && flat < size ? flat : CLOSE;
     }
@@ -105,9 +108,9 @@ public final class HgramAlbumNavigator {
     /**
      * Target after leaving an album edge to the adjacent flat photo.
      *
-     * <p>On the outward side of a chat album the flat photos use the same mirror direction as the
-     * album: the exit gesture continues further away from the album, while the reverse gesture
-     * walks back to the album edge that was left. Other input returns
+     * <p>On the outward side of a chat album the flat photos use the same array step as the album
+     * (oldest -> newest): the exit gesture continues further away from the album, while the reverse
+     * gesture walks back to the album edge that was left. Other input returns
      * {@link #NO_EDGE_RETURN}.</p>
      *
      * @param albumIndex    album edge that was left
@@ -123,15 +126,15 @@ public final class HgramAlbumNavigator {
                 || exitDirection == 0 || direction == 0) {
             return NO_EDGE_RETURN;
         }
-        if (exitDirection > 0 ? currentIndex >= albumIndex : currentIndex <= albumIndex) {
+        if (exitDirection * CHAT_ALBUM_STEP > 0 ? currentIndex <= albumIndex : currentIndex >= albumIndex) {
             return NO_EDGE_RETURN;
         }
         if (direction == exitDirection) {
-            final int outward = currentIndex - exitDirection;
+            final int outward = currentIndex + exitDirection * CHAT_ALBUM_STEP;
             return outward >= 0 && outward < size ? outward : CLOSE;
         }
         if (direction == -exitDirection) {
-            final int back = currentIndex + exitDirection;
+            final int back = currentIndex - exitDirection * CHAT_ALBUM_STEP;
             return back >= 0 && back < size ? back : CLOSE;
         }
         return NO_EDGE_RETURN;
@@ -140,16 +143,11 @@ public final class HgramAlbumNavigator {
     /**
      * Tells which preview slot holds the new photo after a transition: {@code true} means the
      * forward/right slot (used by {@code goToNext}), {@code false} the back/left slot.
-     * Inside a chat album the grid is mirrored relative to {@code imagesArr}, so an index decrease
-     * is a forward step. The same mirror applies when leaving the album to the adjacent chat photo;
-     * entering an album from a flat photo follows the usual index increase. The media tab is never
-     * mirrored.
+     * Chat imagesArr is oldest to newest, so the album step is not mirrored: an index increase
+     * is a forward step. The media tab uses the same array direction.
      */
     public static boolean isForwardStep(boolean mediaMode, long previousGroupId,
                                         long currentGroupId, int previousIndex, int currentIndex) {
-        if (!mediaMode && previousGroupId != 0L) {
-            return currentIndex < previousIndex;
-        }
-        return currentIndex > previousIndex;
+        return (currentIndex - previousIndex) * CHAT_ALBUM_STEP > 0;
     }
 }

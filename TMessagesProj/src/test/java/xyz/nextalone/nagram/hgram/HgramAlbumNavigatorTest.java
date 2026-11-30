@@ -16,16 +16,16 @@ public class HgramAlbumNavigatorTest {
     private static final int CLOSE = HgramAlbumNavigator.CLOSE;
     private static final int NO_MOVE = HgramAlbumNavigator.NO_MOVE;
 
-    /** Chat imagesArr is newest -> oldest: index 1 is the newest album item, index 4 the oldest. */
+    /** Chat imagesArr is oldest -> newest: index 1 is the oldest album item, index 4 the newest. */
     private static final long[] CHAT_ALBUM = {0L, 7L, 7L, 7L, 7L, 0L};
     /** Media tab is oldest -> newest: index 1 is the oldest album item. */
     private static final long[] MEDIA_ALBUM = {0L, 7L, 7L, 7L, 7L, 0L};
 
     @Test
     public void chatAlbumFollowsGridOrderWithoutRepeats() {
-        // Grid left -> right for the chat array is 4, 3, 2, 1.
-        int index = 4;
-        int[] expectedForward = {3, 2, 1, CLOSE};
+        // Grid left -> right for the chat array is 1, 2, 3, 4.
+        int index = 1;
+        int[] expectedForward = {2, 3, 4, CLOSE};
         for (int expected : expectedForward) {
             int target = HgramAlbumNavigator.resolveMove(
                     CHAT_ALBUM.length, index, false, CHAT_ALBUM, FORWARD, true);
@@ -34,8 +34,8 @@ public class HgramAlbumNavigatorTest {
             index = target;
         }
 
-        index = 1;
-        int[] expectedBack = {2, 3, 4, CLOSE};
+        index = 4;
+        int[] expectedBack = {3, 2, 1, CLOSE};
         for (int expected : expectedBack) {
             int target = HgramAlbumNavigator.resolveMove(
                     CHAT_ALBUM.length, index, false, CHAT_ALBUM, BACK, true);
@@ -44,9 +44,9 @@ public class HgramAlbumNavigatorTest {
             index = target;
         }
 
-        // Chat album: forward means a lower array index, so the forward preview is the right slot.
-        assertTrue(HgramAlbumNavigator.isForwardStep(false, 7L, 7L, 2, 1));
-        assertFalse(HgramAlbumNavigator.isForwardStep(false, 7L, 7L, 2, 3));
+        // Chat album: forward means a higher array index.
+        assertTrue(HgramAlbumNavigator.isForwardStep(false, 7L, 7L, 2, 3));
+        assertFalse(HgramAlbumNavigator.isForwardStep(false, 7L, 7L, 2, 1));
         assertTrue(HgramAlbumNavigator.isForwardStep(false, 0L, 0L, 2, 3));
     }
 
@@ -75,16 +75,16 @@ public class HgramAlbumNavigatorTest {
 
     @Test
     public void albumEdgesCloseInsteadOfLeavingTheGroup() {
-        // Newest album item: forward is the right grid edge, next array item belongs to another message.
+        // Newest album item: forward is the right grid edge, index 5 belongs to another message.
         assertEquals(CLOSE, HgramAlbumNavigator.resolveMove(
-                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, FORWARD, true));
-        // Oldest album item: back is the left grid edge, index 5 must not be reached.
+                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, FORWARD, true));
+        // Oldest album item: back is the left grid edge, index 0 must not be reached.
         assertEquals(CLOSE, HgramAlbumNavigator.resolveMove(
-                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, BACK, true));
+                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, BACK, true));
         assertEquals(CLOSE, HgramAlbumNavigator.neighborIndex(
-                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, FORWARD));
+                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, FORWARD));
         assertEquals(CLOSE, HgramAlbumNavigator.neighborIndex(
-                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, BACK));
+                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, BACK));
     }
 
     @Test
@@ -104,9 +104,9 @@ public class HgramAlbumNavigatorTest {
     @Test
     public void chatAlbumEdgeStillCloses() {
         assertEquals(CLOSE, HgramAlbumNavigator.resolveMove(
-                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, FORWARD, true));
+                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, FORWARD, true));
         assertEquals(CLOSE, HgramAlbumNavigator.resolveMove(
-                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, BACK, true));
+                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, BACK, true));
     }
 
     @Test
@@ -132,12 +132,12 @@ public class HgramAlbumNavigatorTest {
 
     @Test
     public void flatFallbackLeavesChatAlbumToAdjacentMessage() {
-        // Newest album item (right edge of the mirrored grid): forward goes to the newer chat photo.
-        assertEquals(0, HgramAlbumNavigator.flatFallbackIndex(
-                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, FORWARD));
-        // Oldest album item (left edge): back goes to the older chat photo.
+        // Newest album item (right edge): forward goes to the newer chat photo.
         assertEquals(5, HgramAlbumNavigator.flatFallbackIndex(
-                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, BACK));
+                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, FORWARD));
+        // Oldest album item (left edge): back goes to the older chat photo.
+        assertEquals(0, HgramAlbumNavigator.flatFallbackIndex(
+                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, BACK));
     }
 
     @Test
@@ -156,9 +156,9 @@ public class HgramAlbumNavigatorTest {
     @Test
     public void flatFallbackHandlesSingleItemAlbumAndMediaTab() {
         final long[] singleItemAlbum = {0L, 9L, 0L};
-        assertEquals(0, HgramAlbumNavigator.flatFallbackIndex(
-                singleItemAlbum.length, 1, false, singleItemAlbum, FORWARD));
         assertEquals(2, HgramAlbumNavigator.flatFallbackIndex(
+                singleItemAlbum.length, 1, false, singleItemAlbum, FORWARD));
+        assertEquals(0, HgramAlbumNavigator.flatFallbackIndex(
                 singleItemAlbum.length, 1, false, singleItemAlbum, BACK));
 
         assertEquals(0, HgramAlbumNavigator.flatFallbackIndex(
@@ -177,9 +177,9 @@ public class HgramAlbumNavigatorTest {
                 CHAT_ALBUM.length, 2, false, CHAT_ALBUM, FORWARD, false));
         assertEquals(NO_MOVE, HgramAlbumNavigator.resolveMove(
                 CHAT_ALBUM.length, 2, false, CHAT_ALBUM, BACK, false));
-        assertEquals(1, HgramAlbumNavigator.resolveMove(
-                CHAT_ALBUM.length, 2, false, CHAT_ALBUM, FORWARD, true));
         assertEquals(3, HgramAlbumNavigator.resolveMove(
+                CHAT_ALBUM.length, 2, false, CHAT_ALBUM, FORWARD, true));
+        assertEquals(1, HgramAlbumNavigator.resolveMove(
                 CHAT_ALBUM.length, 2, false, CHAT_ALBUM, BACK, true));
     }
 
@@ -188,10 +188,10 @@ public class HgramAlbumNavigatorTest {
         Locale original = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("ar-EG"));
-            assertEquals(3, HgramAlbumNavigator.neighborIndex(
-                    CHAT_ALBUM.length, 4, false, CHAT_ALBUM, FORWARD));
-            assertEquals(2, HgramAlbumNavigator.neighborIndex(
+            assertEquals(4, HgramAlbumNavigator.neighborIndex(
                     CHAT_ALBUM.length, 3, false, CHAT_ALBUM, FORWARD));
+            assertEquals(3, HgramAlbumNavigator.neighborIndex(
+                    CHAT_ALBUM.length, 2, false, CHAT_ALBUM, FORWARD));
             assertEquals(2, HgramAlbumNavigator.neighborIndex(
                     MEDIA_ALBUM.length, 1, true, MEDIA_ALBUM, FORWARD));
         } finally {
@@ -202,12 +202,12 @@ public class HgramAlbumNavigatorTest {
     @Test
     public void previewNeighbourFallsBackToFlatIndexAtAlbumEdges() {
         // setImages() preloads these indexes into the side receivers before the swipe.
-        assertEquals(0, HgramAlbumNavigator.previewIndex(
-                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, FORWARD));
         assertEquals(5, HgramAlbumNavigator.previewIndex(
-                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, BACK));
+                CHAT_ALBUM.length, 4, false, CHAT_ALBUM, FORWARD));
+        assertEquals(0, HgramAlbumNavigator.previewIndex(
+                CHAT_ALBUM.length, 1, false, CHAT_ALBUM, BACK));
         // Inside the album the preview stays group-bound; real array edges stay empty.
-        assertEquals(3, HgramAlbumNavigator.previewIndex(
+        assertEquals(5, HgramAlbumNavigator.previewIndex(
                 CHAT_ALBUM.length, 4, false, CHAT_ALBUM, FORWARD));
         assertEquals(CLOSE, HgramAlbumNavigator.previewIndex(
                 CHAT_ALBUM.length, 0, false, CHAT_ALBUM, BACK));
@@ -226,9 +226,9 @@ public class HgramAlbumNavigatorTest {
 
     @Test
     public void boundaryForwardStepKeepsAlbumMirror() {
-        // Leaving a chat album keeps the mirrored direction; entering it uses the flat step.
-        assertTrue(HgramAlbumNavigator.isForwardStep(false, 7L, 0L, 4, 3));
-        assertFalse(HgramAlbumNavigator.isForwardStep(false, 7L, 0L, 4, 5));
+        // Leaving a chat album follows the array direction; entering it uses the same flat step.
+        assertTrue(HgramAlbumNavigator.isForwardStep(false, 7L, 0L, 4, 5));
+        assertFalse(HgramAlbumNavigator.isForwardStep(false, 7L, 0L, 4, 3));
         assertTrue(HgramAlbumNavigator.isForwardStep(false, 0L, 7L, 2, 3));
         assertFalse(HgramAlbumNavigator.isForwardStep(false, 0L, 7L, 2, 1));
         // Media tab stays flat across album boundaries.
@@ -238,22 +238,49 @@ public class HgramAlbumNavigatorTest {
 
     @Test
     public void edgeReturnContinuesOutwardAndReturnsToAlbum() {
-        // Forward exit: album edge 2 -> flat 1. Same direction goes further out, reverse returns.
-        assertEquals(0, HgramAlbumNavigator.edgeReturnIndex(6, 1, 2, FORWARD, FORWARD));
-        assertEquals(2, HgramAlbumNavigator.edgeReturnIndex(6, 1, 2, FORWARD, BACK));
-        assertEquals(CLOSE, HgramAlbumNavigator.edgeReturnIndex(6, 0, 2, FORWARD, FORWARD));
-        assertEquals(1, HgramAlbumNavigator.edgeReturnIndex(6, 0, 2, FORWARD, BACK));
+        // Forward exit: album edge 2 -> flat 3. Same direction goes further out, reverse returns.
+        assertEquals(4, HgramAlbumNavigator.edgeReturnIndex(6, 3, 2, FORWARD, FORWARD));
+        assertEquals(2, HgramAlbumNavigator.edgeReturnIndex(6, 3, 2, FORWARD, BACK));
+        assertEquals(CLOSE, HgramAlbumNavigator.edgeReturnIndex(6, 5, 2, FORWARD, FORWARD));
+        assertEquals(4, HgramAlbumNavigator.edgeReturnIndex(6, 5, 2, FORWARD, BACK));
 
-        // Backward exit: album edge 3 -> flat 4. Same direction goes further out, reverse returns.
-        assertEquals(5, HgramAlbumNavigator.edgeReturnIndex(6, 4, 3, BACK, BACK));
-        assertEquals(3, HgramAlbumNavigator.edgeReturnIndex(6, 4, 3, BACK, FORWARD));
-        assertEquals(CLOSE, HgramAlbumNavigator.edgeReturnIndex(6, 5, 3, BACK, BACK));
-        assertEquals(4, HgramAlbumNavigator.edgeReturnIndex(6, 5, 3, BACK, FORWARD));
+        // Backward exit: album edge 3 -> flat 2. Same direction goes further out, reverse returns.
+        assertEquals(1, HgramAlbumNavigator.edgeReturnIndex(6, 2, 3, BACK, BACK));
+        assertEquals(3, HgramAlbumNavigator.edgeReturnIndex(6, 2, 3, BACK, FORWARD));
+        assertEquals(CLOSE, HgramAlbumNavigator.edgeReturnIndex(6, 0, 3, BACK, BACK));
+        assertEquals(1, HgramAlbumNavigator.edgeReturnIndex(6, 0, 3, BACK, FORWARD));
 
         // Outside the outward side or with an unrelated direction there is no override.
         assertEquals(HgramAlbumNavigator.NO_EDGE_RETURN,
                 HgramAlbumNavigator.edgeReturnIndex(6, 2, 2, FORWARD, FORWARD));
         assertEquals(HgramAlbumNavigator.NO_EDGE_RETURN,
                 HgramAlbumNavigator.edgeReturnIndex(6, 1, 2, FORWARD, 0));
+    }
+
+    @Test
+    public void edgeChainStopsAtFlatNeighboursAndReturns() {
+        assertEquals(4, HgramAlbumNavigator.edgeReturnIndex(6, 3, 2, FORWARD, FORWARD));
+        assertEquals(5, HgramAlbumNavigator.edgeReturnIndex(6, 4, 2, FORWARD, FORWARD));
+        assertEquals(CLOSE, HgramAlbumNavigator.edgeReturnIndex(6, 5, 2, FORWARD, FORWARD));
+        assertEquals(4, HgramAlbumNavigator.edgeReturnIndex(6, 5, 2, FORWARD, BACK));
+
+        assertEquals(1, HgramAlbumNavigator.edgeReturnIndex(6, 2, 3, BACK, BACK));
+        assertEquals(0, HgramAlbumNavigator.edgeReturnIndex(6, 1, 3, BACK, BACK));
+        assertEquals(CLOSE, HgramAlbumNavigator.edgeReturnIndex(6, 0, 3, BACK, BACK));
+        assertEquals(1, HgramAlbumNavigator.edgeReturnIndex(6, 0, 3, BACK, FORWARD));
+    }
+
+    @Test
+    public void edgeChainIgnoresLocale() {
+        Locale original = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"));
+            assertEquals(4, HgramAlbumNavigator.edgeReturnIndex(6, 3, 2, FORWARD, FORWARD));
+            assertEquals(2, HgramAlbumNavigator.edgeReturnIndex(6, 3, 2, FORWARD, BACK));
+            assertEquals(1, HgramAlbumNavigator.edgeReturnIndex(6, 2, 3, BACK, BACK));
+            assertEquals(3, HgramAlbumNavigator.edgeReturnIndex(6, 2, 3, BACK, FORWARD));
+        } finally {
+            Locale.setDefault(original);
+        }
     }
 }

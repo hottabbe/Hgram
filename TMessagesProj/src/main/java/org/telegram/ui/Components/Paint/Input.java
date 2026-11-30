@@ -152,7 +152,8 @@ public class Input {
         fillAnimator.start();
 
         if (registerUndo) {
-            BotWebViewVibrationEffect.IMPACT_HEAVY.vibrate();
+            xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                    xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CAMERA_PAINT);
         }
     };
     private final Runnable fillWithCurrentBrush = () -> fill(null, true, null);
@@ -331,7 +332,8 @@ public class Input {
 
                                 if (!vibrated[0] && t > .4f) {
                                     vibrated[0] = true;
-                                    BotWebViewVibrationEffect.SELECTION_CHANGE.vibrate();
+                                    xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                                            xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CAMERA_PAINT);
                                 }
 
                                 lastT[0] = t;

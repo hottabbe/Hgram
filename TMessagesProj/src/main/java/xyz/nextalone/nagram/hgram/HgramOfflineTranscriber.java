@@ -687,6 +687,10 @@ public final class HgramOfflineTranscriber {
             } else {
                 org.telegram.messenger.FileLog.e("Hgram transcription aborted: decoder exceeded its time budget");
             }
+            if (!aborted[0] && !CANCELLED.contains(key) && droppedSegments[0] > 0) {
+                throw new IllegalStateException("HgramSTT dropped " + droppedSegments[0]
+                        + " segment(s); refusing an empty/partial success");
+            }
             final long totalMs = android.os.SystemClock.elapsedRealtime() - startedAt;
             final int builds = (gigaAm ? HgramGigaAmRecognizer.recognizerBuildCount() : HgramSherpaRecognizer.recognizerBuildCount()) - buildsBefore;
             final long audioMs = decoded[0] / 16L;

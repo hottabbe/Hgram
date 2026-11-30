@@ -5051,9 +5051,6 @@ public class ChatActivityEnterView extends FrameLayout implements
                     recordAudioVideoRunnable.run();
                     delegate.onSwitchRecordMode(isInVideoMode);
                     setRecordVideoButtonVisible(isInVideoMode, true);
-                    if (!NekoConfig.disableVibration.Bool()) {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                    }
                     sendButtonVisible = true;
                     startLockTransition(false);
                 }

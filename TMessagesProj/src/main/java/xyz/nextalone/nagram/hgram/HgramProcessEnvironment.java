@@ -19,6 +19,10 @@ public final class HgramProcessEnvironment {
         return sttNativeInitFailed;
     }
 
+    public static void markSttNativeInitFailed() {
+        sttNativeInitFailed = true;
+    }
+
     public static boolean isSttProcess() {
         String processName = null;
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {

@@ -14,8 +14,21 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 
 public class LauncherIconController {
-    // Removed icons whose aliases stay in the manifest (showing the default icon) for migration.
-    private static final String[] REMOVED_ICON_KEYS = {"NeonIcon", "PremiumIcon"};
+    // Legacy aliases kept only for migration; none of these keys is a selectable LauncherIcon.
+    private static final String[] REMOVED_ICON_KEYS = {
+            "OutlineIcon", "BlockGoogleIcon", "GlassDefaultIcon", "GlassBlurBlueIcon",
+            "GlassGoogleIcon", "GlassNielloIcon", "GlassBlueIcon", "GlassDarkBlueIcon",
+            "BlackIcon", "BlockBlackIcon", "BlockPurpleIcon", "TurboIcon", "NoxIcon"
+    };
+
+    static boolean isRemovedIconKey(String key) {
+        for (String removed : REMOVED_ICON_KEYS) {
+            if (removed.equals(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public static void tryFixLauncherIconIfNeeded() {
         if (migrateRemovedIcons()) {
@@ -112,28 +125,17 @@ public class LauncherIconController {
     }
 
     public enum LauncherIcon {
-        // Flat icons from the Nagram Desktop SVGs. DEFAULT keeps the manifest splash theme (animated Nagram icon).
-        DEFAULT("DefaultIcon", R.drawable.ic_launcher_nagram_background, R.drawable.ic_launcher_nagram_foreground, R.string.AppIconDefault, Resources.ID_NULL),
-        BLURBLUE("BlurBlueIcon", R.drawable.ic_launcher_nagram_blurblue_background, R.drawable.ic_launcher_nagram_blurblue_foreground, R.string.AppIconBlurBlue, R.style.Theme_Nagram_Splash_BlurBlue),
-        GOOGLE("GoogleIcon", R.drawable.ic_launcher_nagram_google_background, R.drawable.ic_launcher_nagram_google_foreground, R.string.AppIconGoogle, R.style.Theme_Nagram_Splash_Google),
-        COLORFUL("ColorfulIcon", R.drawable.ic_launcher_nagram_colorful_background, R.drawable.ic_launcher_nagram_colorful_foreground, R.string.AppIconColorful, R.style.Theme_Nagram_Splash_Colorful),
-        NIELLO("NielloIcon", R.drawable.ic_launcher_nagram_niello_background, R.drawable.ic_launcher_nagram_niello_foreground, R.string.AppIconNiello, R.style.Theme_Nagram_Splash_Niello),
-        BLUE("BlueIcon", R.drawable.ic_launcher_nagram_blue_background, R.drawable.ic_launcher_nagram_blue_foreground, R.string.AppIconBlue, R.style.Theme_Nagram_Splash_Blue),
-        DARKBLUE("DarkBlueIcon", R.drawable.ic_launcher_nagram_darkblue_background, R.drawable.ic_launcher_nagram_darkblue_foreground, R.string.AppIconDarkBlue, R.style.Theme_Nagram_Splash_DarkBlue),
-        OUTLINE("OutlineIcon", R.drawable.ic_launcher_nagram_outline_background, R.drawable.ic_launcher_nagram_outline_foreground, R.string.AppIconOutline, Resources.ID_NULL),
-        BLOCKGOOGLE("BlockGoogleIcon", R.drawable.ic_launcher_nagram_blockgoogle_background, R.drawable.ic_launcher_nagram_blockgoogle_foreground, R.string.AppIconBlockGoogle, R.style.Theme_Nagram_Splash_Google),
-        // Glass icons rendered from the iOS Icon Composer sources ship as a single full-bleed layer, so they
-        // have no separate foreground (Resources.ID_NULL).
-        GLASS_DEFAULT("GlassDefaultIcon", R.mipmap.ic_launcher_nagram_glass_classic_background, Resources.ID_NULL, R.string.AppIconGlassDefault, Resources.ID_NULL),
-        GLASS_BLURBLUE("GlassBlurBlueIcon", R.mipmap.ic_launcher_nagram_glass_blue_background, Resources.ID_NULL, R.string.AppIconGlassBlurBlue, R.style.Theme_Nagram_Splash_BlurBlue),
-        GLASS_GOOGLE("GlassGoogleIcon", R.mipmap.ic_launcher_nagram_glass_colorful_background, Resources.ID_NULL, R.string.AppIconGlassGoogle, R.style.Theme_Nagram_Splash_Google),
-        GLASS_DARKGREEN("DarkGreenIcon", R.mipmap.ic_launcher_nagram_glass_cyan_background, Resources.ID_NULL, R.string.AppIconGlassDarkGreen, R.style.Theme_Nagram_Splash_DarkGreen),
-        GLASS_NIELLO("GlassNielloIcon", R.mipmap.ic_launcher_nagram_glass_niello_background, Resources.ID_NULL, R.string.AppIconGlassNiello, R.style.Theme_Nagram_Splash_Niello),
-        GLASS_BLUE("GlassBlueIcon", R.mipmap.ic_launcher_nagram_glass_block_background, Resources.ID_NULL, R.string.AppIconGlassBlue, R.style.Theme_Nagram_Splash_Blue),
-        GLASS_DARKBLUE("GlassDarkBlueIcon", R.mipmap.ic_launcher_nagram_glass_blockblue_background, Resources.ID_NULL, R.string.AppIconGlassDarkBlue, R.style.Theme_Nagram_Splash_DarkBlue),
-        BLACK("BlackIcon", R.mipmap.ic_launcher_nagram_glass_black_background, Resources.ID_NULL, R.string.AppIconBlack, Resources.ID_NULL),
-        BLOCKBLACK("BlockBlackIcon", R.mipmap.ic_launcher_nagram_glass_blockblack_background, Resources.ID_NULL, R.string.AppIconBlockBlack, Resources.ID_NULL),
-        BLOCKPURPLE("BlockPurpleIcon", R.mipmap.ic_launcher_nagram_glass_blockpurple_background, Resources.ID_NULL, R.string.AppIconBlockPurple, Resources.ID_NULL);
+        // Hgram icon set from 1313. Splash themes are left to the manifest default.
+        DEFAULT("DefaultIcon", R.drawable.hgram_launcher, R.drawable.hgram_mark, R.string.HgramIconBlue, Resources.ID_NULL),
+        GOOGLE("GoogleIcon", R.drawable.hgram_icon_dark, R.drawable.hgram_mark_white, R.string.HgramIconDarkBlue, Resources.ID_NULL),
+        COLORFUL("ColorfulIcon", R.drawable.hgram_icon_glass, R.drawable.hgram_mark_glass, R.string.HgramIconOriginal, Resources.ID_NULL),
+        DARKGREEN("DarkGreenIcon", R.drawable.hgram_icon_mint, R.drawable.hgram_mark, R.string.HgramIconMint, Resources.ID_NULL),
+        NEON("NeonIcon", R.drawable.hgram_icon_neon, R.drawable.hgram_mark_neon, R.string.HgramIconNeon, Resources.ID_NULL),
+        NIELLO("NielloIcon", R.drawable.hgram_icon_graphite, R.drawable.hgram_mark_white, R.string.HgramIconGraphite, Resources.ID_NULL),
+        BLUE("BlueIcon", R.drawable.hgram_icon_sunset, R.drawable.hgram_mark_white, R.string.HgramIconSunset, Resources.ID_NULL),
+        DARKBLUE("DarkBlueIcon", R.drawable.hgram_icon_midnight, R.drawable.hgram_mark, R.string.HgramIconMidnight, Resources.ID_NULL),
+        BLURBLUE("BlurBlueIcon", R.drawable.hgram_icon_violet, R.drawable.hgram_mark_white, R.string.HgramIconViolet, Resources.ID_NULL),
+        NOX("PremiumIcon", R.drawable.hgram_icon_pixel, R.drawable.hgram_mark_pixel, R.string.HgramIconPixel, Resources.ID_NULL);
 
         public final String key;
         public final int background;

@@ -379,6 +379,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.Stack;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -423,9 +424,14 @@ import xyz.nextalone.nagram.helper.MotionPhotoHelper;
 import xyz.nextalone.nagram.helper.SystemAiServiceHelper;
 import xyz.nextalone.nagram.hgram.HgramScrimCloseTracker;
 import xyz.nextalone.nagram.hgram.HgramChatLiftPolicy;
+import xyz.nextalone.nagram.hgram.HgramConfig;
 import xyz.nextalone.nagram.hgram.HgramScrimInlineMenuOverlay;
 import xyz.nextalone.nagram.hgram.HgramScrimMenuPosition;
 import xyz.nextalone.nagram.hgram.HgramScrimTranslationAnchor;
+import xyz.nextalone.nagram.hgram.HgramShortChainExpansion;
+import xyz.nextalone.nagram.hgram.HgramShortMergeState;
+import xyz.nextalone.nagram.hgram.HgramShortMessageMerger;
+import xyz.nextalone.nagram.hgram.HgramSummarizer;
 
 @SuppressWarnings("unchecked")
 public class ChatActivity extends BaseFragment implements
@@ -6476,7 +6482,11 @@ public class ChatActivity extends BaseFragment implements
                                 break;
                             }
                         }
-                        group.transitionParams.cell.drawBackground(canvas, (int) l, (int) t, (int) r, (int) b, group.transitionParams.pinnedTop, group.transitionParams.pinnedBotton, selected, 0);
+                        if (group.transitionParams.cell.isHgramStandaloneAlbumGroup()) {
+                            group.transitionParams.cell.drawHgramAlbumMetadataBackground(canvas, l, r, b, group.transitionParams.pinnedBotton, selected);
+                        } else {
+                            group.transitionParams.cell.drawBackground(canvas, (int) l, (int) t, (int) r, (int) b, group.transitionParams.pinnedTop, group.transitionParams.pinnedBotton, selected, 0);
+                        }
                         if (group != scrimGroup) {
                             group.transitionParams.cell = null;
                         }
@@ -6659,6 +6669,20 @@ public class ChatActivity extends BaseFragment implements
                                     drawCaptionAfter.add(cell);
                                 }
                                 if (position == null || (position.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0 && (position.flags & MessageObject.POSITION_FLAG_LEFT) != 0) {
+                                    drawReactionsAfter.add(cell);
+                                }
+                            }
+                            if (cell.isHgramStandaloneAlbumGroup()) {
+                                boolean footerCell = position == null
+                                        || (position.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0
+                                        && (position.flags & MessageObject.POSITION_FLAG_LEFT) != 0;
+                                if (cell.hasCaptionLayout() && footerCell
+                                        && (position == null || (position.flags & cell.captionFlag()) != 0)
+                                        && !drawCaptionAfter.contains(cell)) {
+                                    drawCaptionAfter.add(cell);
+                                }
+                                if (footerCell && (cell.hasReactionsToDraw() || cell.hasCommentLayout())
+                                        && !drawReactionsAfter.contains(cell)) {
                                     drawReactionsAfter.add(cell);
                                 }
                             }
@@ -7321,7 +7345,8 @@ public class ChatActivity extends BaseFragment implements
                     checkTextureViewPosition = false;
                     hideFloatingDateView(true);
                     hideFloatingTopicView(true);
-                    if (SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_LOW) {
+                    if (SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_LOW
+                            || HgramConfig.isSmartFrameThrottlingEnabled()) {
                         scrolling = true;
                         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.startAllHeavyOperations, 512);
                     }
@@ -7355,7 +7380,8 @@ public class ChatActivity extends BaseFragment implements
                         checkTextureViewPosition = true;
                         scrollingChatListView = true;
                     }
-                    if (SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_LOW) {
+                    if (SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_LOW
+                            || HgramConfig.isSmartFrameThrottlingEnabled()) {
                         scrolling = false;
                         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.stopAllHeavyOperations, 512);
                     }
@@ -17763,7 +17789,8 @@ public class ChatActivity extends BaseFragment implements
                     top - (int) chatListViewPaddingTop
                 );
 
-                if (messageObject.isSponsored()) {
+                if (messageObject.isSponsored()
+                        && !xyz.nextalone.nagram.hgram.HgramAdsFilter.shouldHide(messageObject)) {
                     final float rTop = ViewPositionWatcher.computeYCoordinateInParent(messageCell, contentView);
                     final boolean isVisible = messageObject.viewsReloaded || rTop < contentView.getMeasuredHeight() - dp(9 + 32) - windowInsetsStateHolder.getAnimatedMaxBottomInset() - getTopicTabsSideSize(TopicsTabsView.Position.BOTTOM) - inputIslandHeightCurrent;
                     messageCell.setSponsoredMessageVisible(isVisible, isVisible);
@@ -18522,6 +18549,7 @@ public class ChatActivity extends BaseFragment implements
             highlightMessageQuoteOffset = -1;
             showNoQuoteAlert = false;
             updateVisibleRows();
+            refreshHgramShortChains();
             unselectRunnable = null;
         };
         AndroidUtilities.runOnUIThread(unselectRunnable, highlightMessageQuote != null ? 2500 : 1000);
@@ -19723,7 +19751,11 @@ public class ChatActivity extends BaseFragment implements
 
                             canvas.clipRect(0, listTop + (mentionContainer != null ? mentionContainer.clipTop() : 0), getMeasuredWidth(), viewClipBottom2);
                             canvas.translate(0, chatListView.getY());
-                            scrimGroup.transitionParams.cell.drawBackground(canvas, (int) l, (int) t, (int) r, (int) b, scrimGroup.transitionParams.pinnedTop, scrimGroup.transitionParams.pinnedBotton, selected, 0);
+                            if (scrimGroup.transitionParams.cell.isHgramStandaloneAlbumGroup()) {
+                                scrimGroup.transitionParams.cell.drawHgramAlbumMetadataBackground(canvas, l, r, b, scrimGroup.transitionParams.pinnedBotton, selected);
+                            } else {
+                                scrimGroup.transitionParams.cell.drawBackground(canvas, (int) l, (int) t, (int) r, (int) b, scrimGroup.transitionParams.pinnedTop, scrimGroup.transitionParams.pinnedBotton, selected, 0);
+                            }
                             canvas.restore();
                             groupedBackgroundWasDraw = true;
                         }
@@ -23981,6 +24013,7 @@ public class ChatActivity extends BaseFragment implements
             }
         } else if (id == NotificationCenter.updateInterfaces) {
             int updateMask = (Integer) args[0];
+            updateHgramShortMergeState();
             if ((updateMask & MessagesController.UPDATE_MASK_NAME) != 0 || (updateMask & MessagesController.UPDATE_MASK_CHAT_NAME) != 0 || (updateMask & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0) {
                 if (currentChat != null) {
                     TLRPC.Chat chat = getMessagesController().getChat(currentChat.id);
@@ -24220,6 +24253,7 @@ public class ChatActivity extends BaseFragment implements
             LongSparseIntArray inbox = (LongSparseIntArray) args[0];
             LongSparseIntArray outbox = (LongSparseIntArray) args[1];
             boolean updated = false;
+            boolean hgramReadUpdated = false;
             if (inbox != null) {
                 for (int b = 0, size = inbox.size(); b < size; b++) {
                     long key = inbox.keyAt(b);
@@ -24234,6 +24268,7 @@ public class ChatActivity extends BaseFragment implements
                                 break;
                             }
                             obj.setIsRead();
+                            hgramReadUpdated = true;
                             if (chatAdapter != null) {
                                 chatAdapter.invalidateRowWithMessageObject(obj);
                             }
@@ -24267,6 +24302,7 @@ public class ChatActivity extends BaseFragment implements
                         MessageObject obj = messages.get(a);
                         if (obj.isOut() && obj.getId() > 0 && obj.getId() <= messageId) {
                             obj.setIsRead();
+                            hgramReadUpdated = true;
                             if (chatAdapter != null) {
                                 chatAdapter.invalidateRowWithMessageObject(obj);
                             }
@@ -24274,6 +24310,9 @@ public class ChatActivity extends BaseFragment implements
                     }
                     break;
                 }
+            }
+            if (hgramReadUpdated && chatAdapter != null) {
+                chatAdapter.refreshHgramShortChainsForRead();
             }
         } else if (id == NotificationCenter.historyCleared) {
             long did = (Long) args[0];
@@ -24883,6 +24922,7 @@ public class ChatActivity extends BaseFragment implements
                 userBlocked = getMessagesController().blockePeers.indexOfKey(currentUser.id) >= 0;
                 if (oldValue != userBlocked) {
                     updateBottomOverlay();
+                    refreshHgramShortChains();
                 }
             }
         } else if (id == NotificationCenter.fileNewChunkAvailable) {
@@ -25644,6 +25684,7 @@ public class ChatActivity extends BaseFragment implements
             }
             if (updated) {
                 updateVisibleRows();
+                refreshHgramShortChains();
             }
         } else if (id == NotificationCenter.didReceivedWebpagesInUpdates) {
             if (foundWebPage != null) {
@@ -26019,6 +26060,7 @@ public class ChatActivity extends BaseFragment implements
                     getMediaDataController().loadPinnedMessages(dialog_id, 0, fallbackId);
                     loadingPinnedMessagesList = true;
                 }
+                refreshHgramShortChains();
             }
         } else if (id == NotificationCenter.userInfoDidLoad) {
             Long uid = (Long) args[0];
@@ -27042,6 +27084,10 @@ public class ChatActivity extends BaseFragment implements
 
     private void addSponsoredMessages(boolean animated) {
         if (sponsoredMessagesAdded || chatMode != 0 || !ChatObject.isChannel(currentChat) && !UserObject.isBot(currentUser) || !forwardEndReached[0] || getUserConfig().isPremium() && getMessagesController().isSponsoredDisabled() || isReport()) {
+            return;
+        }
+        if (xyz.nextalone.nagram.hgram.HgramAdsFilter.isHideSponsoredEnabled()) {
+            sponsoredMessagesAdded = true;
             return;
         }
         MessagesController.SponsoredMessagesInfo res = getMessagesController().getSponsoredMessages(dialog_id);
@@ -28408,7 +28454,8 @@ public class ChatActivity extends BaseFragment implements
     private int getSponsoredMessagesCount() {
         int sponsoredMessagesCount = 0;
         while (sponsoredMessagesCount < messages.size()) {
-            if (!messages.get(sponsoredMessagesCount).isSponsored()) {
+            if (!messages.get(sponsoredMessagesCount).isSponsored()
+                    || xyz.nextalone.nagram.hgram.HgramAdsFilter.shouldHide(messages.get(sponsoredMessagesCount))) {
                 break;
             }
             sponsoredMessagesCount++;
@@ -32008,6 +32055,12 @@ public class ChatActivity extends BaseFragment implements
     public void onResume() {
         super.onResume();
         xyz.nextalone.nagram.hgram.HgramAntiPeek.onScopeResume(this, getClass().getName());
+        updateHgramShortMergeState();
+        int compactAlbumSetting = HgramConfig.getCompactMediaAlbumsVersion();
+        if (hgramCompactAlbumSetting != compactAlbumSetting) {
+            hgramCompactAlbumSetting = compactAlbumSetting;
+            if (chatAdapter != null) chatAdapter.notifyDataSetChanged();
+        }
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
         if (openImport && getSendMessagesHelper().getImportingHistory(dialog_id) != null) {
@@ -32889,7 +32942,11 @@ public class ChatActivity extends BaseFragment implements
             }
             bottomViewsVisibilityController.setViewVisible(MESSAGE_ACTION_CONTAINER, false, true);
             actionBar.hideActionMode();
+            if (chatAdapter != null) {
+                chatAdapter.flushPendingHgramRead();
+            }
         }
+        rebindHgramShortChains();
         cantDeleteMessagesCount = 0;
         canEditMessagesCount = 0;
         cantForwardMessagesCount = 0;
@@ -34887,10 +34944,68 @@ public class ChatActivity extends BaseFragment implements
             selectedMessagesCountTextView.setText(LocaleController.formatPluralString("MessagesSelected", selectedMessagesIds[0].size() + selectedMessagesIds[1].size()), false);
         }
         updateVisibleRows();
+        rebindHgramShortChains();
         if (chatActivityEnterView != null) {
             chatActivityEnterView.hideBotCommands();
         }
         return false;
+    }
+
+    private static final HgramShortChainExpansion hgramExpandedChains = new HgramShortChainExpansion();
+    private final HgramShortMergeState hgramShortMergeState = new HgramShortMergeState(hgramExpandedChains);
+    private int hgramCompactAlbumSetting = -1;
+
+    private String hgramShortConversationKey() {
+        return HgramShortMergeState.conversationKey(currentAccount, dialog_id, getTopicId());
+    }
+
+    private ArrayList<MessageObject> getHgramShortMergeSource() {
+        if (chatAdapter != null && chatAdapter.isFrozen) return chatAdapter.frozenMessages;
+        if (chatAdapter != null && chatAdapter.isFiltered) return chatAdapter.filteredMessages;
+        return messages;
+    }
+
+    private boolean canBuildHgramShortChains() {
+        return HgramShortMergeState.isContextAllowed(
+                HgramConfig.isShortMessageMergeEnabled(),
+                chatAdapter != null && chatAdapter.isFrozen,
+                chatAdapter != null && chatAdapter.isFiltered,
+                chatMode == 0,
+                currentEncryptedChat != null,
+                currentChat != null && ChatObject.isChannel(currentChat) && !currentChat.megagroup,
+                isCompactMode());
+    }
+
+    private boolean canMergeHgramShortChains() {
+        return HgramConfig.isShortMessageMergeEnabled() && !isCompactMode()
+                && (actionBar == null || !actionBar.isActionModeShowed());
+    }
+
+    private void updateHgramShortMergeState() {
+        hgramShortMergeState.setConversation(hgramShortConversationKey());
+        if (!hgramShortMergeState.updateSettings(
+                HgramConfig.getShortMessageMergeVersion(), HgramConfig.isShortMessageMergeEnabled(),
+                isCompactMode())) {
+            return;
+        }
+        if (chatAdapter != null) {
+            chatAdapter.rebuildHgramShortChains(getHgramShortMergeSource());
+            chatAdapter.notifyDataSetChanged();
+        }
+    }
+
+    /** Re-evaluates eligibility without forcing a full adapter rebind. */
+    private void refreshHgramShortChains() {
+        if (chatAdapter != null && HgramConfig.isShortMessageMergeEnabled()) {
+            chatAdapter.rebuildHgramShortChains(getHgramShortMergeSource());
+        }
+    }
+
+    /** Selection transitions change row types, so they need a real rebind. */
+    private void rebindHgramShortChains() {
+        if (chatAdapter == null || !HgramConfig.isShortMessageMergeEnabled()) return;
+        chatAdapter.rebuildHgramShortChains(getHgramShortMergeSource());
+        chatAdapter.notifyDataSetChanged();
     }
 
     private void createEmptyView(boolean recreate) {
@@ -39464,7 +39579,8 @@ public class ChatActivity extends BaseFragment implements
         if (object == null) {
             return;
         }
-        if (!object.isSponsored() || object.viewsReloaded) {
+        if (!object.isSponsored() || object.viewsReloaded
+                || xyz.nextalone.nagram.hgram.HgramAdsFilter.shouldHide(object)) {
             return;
         }
         object.viewsReloaded = true;
@@ -39600,6 +39716,154 @@ public class ChatActivity extends BaseFragment implements
             return UserObject.isBotForumWithEditableTopics(currentUser) && getTopicId() == 0 && !hasSendingMessagesInBotForum && chatMode == 0;
         }
 
+        private void toggleHgramShortChain(HgramShortMessageMerger.Chain chain) {
+            if (chain == null) return;
+            final boolean expanded = hgramShortMergeState.toggle(chain);
+            if (expanded && !HgramConfig.isShortMergeCollapseHintShown()) {
+                HgramConfig.setShortMergeCollapseHintShown(true);
+                if (getParentActivity() != null) {
+                    Toast.makeText(getParentActivity(),
+                            LocaleController.getString(R.string.HgramShortMergeCollapseHint),
+                            Toast.LENGTH_SHORT).show();
+                }
+            }
+            final ArrayList<MessageObject> source = getHgramShortMergeSource();
+            int first = -1, last = -1;
+            for (int i = 0; i < source.size(); i++) {
+                if (!chain.ids.contains(source.get(i).getId())) continue;
+                if (first == -1) first = i;
+                last = i;
+            }
+            if (first >= 0) {
+                notifyItemRangeChanged(messagesStartRow + first, last - first + 1);
+            }
+            for (int i = 0; i < chatListView.getChildCount(); i++) {
+                View child = chatListView.getChildAt(i);
+                if (!(child instanceof ChatMessageCell)) continue;
+                final ChatMessageCell cell = (ChatMessageCell) child;
+                final MessageObject object = cell.getMessageObject();
+                if (object == null || !chain.ids.contains(object.getId())) continue;
+                final boolean canMerge = canMergeHgramShortChains() && !cell.isCompactLayout();
+                cell.setHgramShortChain(canMerge ? chain : null, canMerge && !expanded,
+                        () -> toggleHgramShortChain(chain), object);
+                cell.requestLayout();
+                cell.invalidate();
+            }
+            chatListView.invalidate();
+        }
+
+        private MessageObject findMessageForHgramAnchor(int anchorId) {
+            if (anchorId == 0) return null;
+            for (ArrayList<MessageObject> source : Arrays.asList(messages, frozenMessages, filteredMessages)) {
+                for (int i = 0, size = source.size(); i < size; i++) {
+                    final MessageObject candidate = source.get(i);
+                    if (candidate != null && candidate.getId() == anchorId) return candidate;
+                }
+            }
+            return null;
+        }
+
+        private void clearHgramShortChains() {
+            for (int anchorId : hgramShortMergeState.clear().dissolvedAnchors) {
+                HgramSummarizer.onChainDissolved(currentAccount, dialog_id, anchorId,
+                        findMessageForHgramAnchor(anchorId));
+            }
+        }
+
+        private void rebuildHgramShortChains(ArrayList<MessageObject> source) {
+            hgramShortMergeState.setConversation(hgramShortConversationKey());
+            if (!canBuildHgramShortChains() || source == null) {
+                clearHgramShortChains();
+                return;
+            }
+            final ArrayList<HgramShortMessageMerger.Entry> entries = new ArrayList<>(source.size());
+            final boolean filterEnabled = NaConfig.INSTANCE.getRegexFiltersEnabled().Bool()
+                    && (NaConfig.INSTANCE.getRegexFiltersEnableInChats().Bool() || ChatObject.isChannel(currentChat));
+            final boolean ignoreBlocked = NekoConfig.ignoreBlocked.Bool();
+            for (MessageObject message : source) {
+                if (message == null || message.isDateObject) continue;
+                final TLRPC.Message owner = message.messageOwner;
+                final boolean eligible = owner != null && message.getId() > 0
+                        && message.type == MessageObject.TYPE_TEXT
+                        && !message.isSponsored() && !message.isPaid()
+                        && owner.rich_message == null
+                        && message.getDialogId() == dialog_id
+                        && !pinnedMessageObjects.containsKey(message.getId())
+                        && highlightMessageId != message.getId()
+                        && message.getGroupId() == 0
+                        && HgramShortMessageMerger.canMergeText(owner, false,
+                                HgramConfig.getShortMergeMaxChars(), HgramConfig.getShortMergeMaxWords())
+                        && (!ignoreBlocked || getMessagesController().blockePeers.indexOfKey(message.getFromChatId()) < 0)
+                        && (!filterEnabled || !AyuFilter.isFiltered(message, null));
+                entries.add(new HgramShortMessageMerger.Entry(message.getId(), owner != null ? owner.date : 0,
+                        message.dateKeyInt, message.isOutOwner() ? Long.MIN_VALUE : message.getFromChatId(),
+                        owner != null ? owner.message : null, eligible,
+                        message.isOutOwner(), owner != null && !owner.unread
+                                && owner.send_state == MessageObject.MESSAGE_SEND_STATE_SENT));
+            }
+            final HgramShortMergeState.RebuildResult result = hgramShortMergeState.rebuild(entries,
+                    HgramConfig.getShortMergeMaxChars(), HgramConfig.getShortMergeMaxWords(),
+                    HgramConfig.getShortMergeMaxWindowSeconds(), HgramConfig.getShortMergeMaxChainSize(),
+                    true, !source.isEmpty());
+            for (int anchorId : result.dissolvedAnchors) {
+                HgramSummarizer.onChainDissolved(currentAccount, dialog_id, anchorId,
+                        findMessageForHgramAnchor(anchorId));
+            }
+            if (result.contentChanged) {
+                if (chatListView != null && hgramShortMergeState.beginRefresh()) {
+                    chatListView.post(() -> {
+                        hgramShortMergeState.finishRefresh();
+                        if (chatAdapter == this && getParentActivity() != null) notifyDataSetChanged(true);
+                    });
+                }
+            } else if (result.readChanged) {
+                updateVisibleHgramShortChains();
+            }
+        }
+
+        private void updateVisibleHgramShortChains() {
+            updateVisibleHgramShortChains(null);
+        }
+
+        private void updateVisibleHgramShortChains(Set<Integer> changedKeys) {
+            if (!HgramShortMessageMerger.shouldRefreshChainsForRead(actionBar.isActionModeShowed())
+                    || chatListView == null) return;
+            for (int i = 0; i < chatListView.getChildCount(); i++) {
+                final View child = chatListView.getChildAt(i);
+                if (!(child instanceof ChatMessageCell)) continue;
+                final ChatMessageCell cell = (ChatMessageCell) child;
+                final MessageObject object = cell.getMessageObject();
+                if (object == null || object.getDialogId() != dialog_id) continue;
+                final HgramShortMessageMerger.Chain chain = hgramShortMergeState.chainFor(object.getId());
+                if (chain == null || changedKeys != null && !changedKeys.contains(chain.key)) continue;
+                cell.updateHgramShortReadSnapshot(chain, dialog_id);
+            }
+        }
+
+        private void refreshHgramShortChainsForRead() {
+            if (!hgramShortMergeState.requestReadRefresh(actionBar.isActionModeShowed())) return;
+            applyHgramShortRead();
+        }
+
+        private void flushPendingHgramRead() {
+            if (hgramShortMergeState.flushPendingRead()) applyHgramShortRead();
+        }
+
+        private void applyHgramShortRead() {
+            final ArrayList<MessageObject> source = getHgramShortMergeSource();
+            if (source == null || source.isEmpty() || hgramShortMergeState.size() == 0) return;
+            final Map<Integer, HgramShortMergeState.ReadState> byId = new HashMap<>(source.size());
+            for (MessageObject message : source) {
+                if (message == null) continue;
+                final TLRPC.Message owner = message.messageOwner;
+                byId.put(message.getId(), new HgramShortMergeState.ReadState(message.isOutOwner(),
+                        owner != null && !owner.unread
+                                && owner.send_state == MessageObject.MESSAGE_SEND_STATE_SENT));
+            }
+            final Set<Integer> changedKeys = hgramShortMergeState.applyRead(byId).changedKeys;
+            if (!changedKeys.isEmpty()) updateVisibleHgramShortChains(changedKeys);
+        }
+
         private void updateRowsInternal() {
             rowCount = 0;
             final ArrayList<MessageObject> messages;
@@ -39610,6 +39874,7 @@ public class ChatActivity extends BaseFragment implements
             } else {
                 messages = ChatActivity.this.messages;
             }
+            rebuildHgramShortChains(messages);
             if (chatMode == MODE_SAVED && isInsideContainer) {
                 hintRow = rowCount++;
             } else {
@@ -40216,9 +40481,18 @@ public class ChatActivity extends BaseFragment implements
 
                 if (view instanceof ChatMessageCell) {
                     final ChatMessageCell messageCell = (ChatMessageCell) view;
+                    final boolean canMerge = canMergeHgramShortChains() && !messageCell.isCompactLayout();
+                    final HgramShortMessageMerger.Chain shortChain =
+                            hgramShortMergeState.displayChain(message.getId(), canMerge);
+                    messageCell.setHgramShortChain(shortChain,
+                            shortChain != null && hgramShortMergeState.isCollapsed(shortChain),
+                            () -> toggleHgramShortChain(shortChain), message);
                     MessageObject.GroupedMessages groupedMessages = getValidGroupedMessage(message);
                     messageCell.isChat = currentChat != null || UserObject.isUserSelf(currentUser) || UserObject.isReplyUser(currentUser) || (chatMode == MODE_SEARCH);
-                    messageCell.setSponsoredMessageVisible(true, false);
+                    messageCell.setHgramSummaryAllowed(TextUtils.isEmpty(searchingHashtag)
+                            && DialogObject.isUserDialog(message.getDialogId()));
+                    messageCell.setSponsoredMessageVisible(
+                            !xyz.nextalone.nagram.hgram.HgramAdsFilter.shouldHide(message), false);
                     messageCell.isBotForum = UserObject.isBotForum(currentUser);
                     messageCell.isReportChat = isReport();
                     messageCell.isSavedChat = chatMode == MODE_SAVED;
@@ -40768,6 +41042,9 @@ public class ChatActivity extends BaseFragment implements
                 }
 
                 var msg = messages.get(position - messagesStartRow);
+                if (hgramShortMergeState.shouldHide(msg.getId(), canMergeHgramShortChains())) {
+                    return -1000;
+                }
 
                 // --- AyuGram hook
                 if (NaConfig.INSTANCE.getRegexFiltersEnabled().Bool() && (NaConfig.INSTANCE.getRegexFiltersEnableInChats().Bool() || ChatObject.isChannel(currentChat))) {
@@ -40780,7 +41057,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 // --- AyuGram hook
                 // --- NaGram hook
-                if (msg != null && msg.messageOwner != null && msg.messageOwner.hide) {
+                if (xyz.nextalone.nagram.hgram.HgramAdsFilter.shouldHide(msg)) {
                     return -1000;
                 }
                 if (NekoConfig.ignoreBlocked.Bool() && msg != null && MessagesController.getInstance(currentAccount).blockePeers.indexOfKey(msg.getFromChatId()) >= 0) {
@@ -40812,6 +41089,13 @@ public class ChatActivity extends BaseFragment implements
             if (holder.itemView instanceof ChatMessageCell) {
                 final ChatMessageCell messageCell = (ChatMessageCell) holder.itemView;
                 final MessageObject message = messageCell.getMessageObject();
+                final boolean canMerge = message != null && canMergeHgramShortChains()
+                        && !messageCell.isCompactLayout();
+                final HgramShortMessageMerger.Chain attachedChain =
+                        hgramShortMergeState.displayChain(message != null ? message.getId() : 0, canMerge);
+                messageCell.setHgramShortChain(attachedChain,
+                        attachedChain != null && hgramShortMergeState.isCollapsed(attachedChain),
+                        () -> toggleHgramShortChain(attachedChain), message);
                 messageCell.isAllChats = isAllChats();
                 messageCell.isSideMenued = isSideMenued();
                 messageCell.isSideMenuEnabled = isSideMenuEnabled();
@@ -41019,6 +41303,7 @@ public class ChatActivity extends BaseFragment implements
                         ChatMessageCell cell = (ChatMessageCell) child;
                         if (cell.getMessageObject() == messageObject && !cell.isAdminLayoutChanged()) {
                             cell.setMessageObject(messageObject, cell.getCurrentMessagesGroup(), cell.isPinnedBottom(), cell.isPinnedTop(), cell.isFirstInChat(), cell.isLastInChatList());
+                            refreshHgramShortChains();
                             return cell;
                         }
                     }
@@ -44280,7 +44565,8 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void didPressImage(ChatMessageCell cell, float x, float y, boolean fullPreview) {
-            MessageObject message = cell.getMessageObject();
+            MessageObject albumMessage = cell.getHgramAlbumMessage();
+            final MessageObject message = albumMessage != null ? albumMessage : cell.getMessageObject();
             if (message.type == MessageObject.TYPE_STORY) {
                 if (message.messageOwner.media.storyItem != null && !(message.messageOwner.media.storyItem instanceof TL_stories.TL_storyItemDeleted)) {
                     TL_stories.StoryItem storyItem = message.messageOwner.media.storyItem;

@@ -125,6 +125,30 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
         if (virtualViewId == HOST_VIEW_ID) {
             AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(cell);
             cell.onInitializeAccessibilityNodeInfo(info);
+            if (!cell.isHgramShortCollapsed() && cell.isHgramDuplicateCollapsed()) {
+                // The compact label is the whole node: do not expose hidden post text or stale child bounds.
+                info.setEnabled(true);
+                AccessibilityNodeInfo.CollectionItemInfo itemInfo = info.getCollectionItemInfo();
+                if (itemInfo != null) {
+                    info.setCollectionItemInfo(AccessibilityNodeInfo.CollectionItemInfo.obtain(
+                            itemInfo.getRowIndex(), 1, 0, 1, false));
+                }
+                return info;
+            }
+            if (cell.isHgramShortCollapsed()
+                    && !xyz.nextalone.nagram.hgram.HgramConfig.isAntiPeekActive()) {
+                final xyz.nextalone.nagram.hgram.HgramShortMessageMerger.Chain chain =
+                        cell.getHgramShortChain();
+                if (chain != null) {
+                    final String expand = getString(R.string.HgramShortMergeExpand);
+                    info.setEnabled(true);
+                    info.setClickable(true);
+                    info.setContentDescription(chain.text + " · " + expand);
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                            ChatMessageCell.HGRAM_ACTION_COLLAPSE, expand));
+                    return info;
+                }
+            }
             final boolean unread = cell.currentMessageObject != null && cell.currentMessageObject.isOut() && !cell.currentMessageObject.scheduled && cell.currentMessageObject.isUnread();
             final boolean contentUnread = cell.currentMessageObject != null && cell.currentMessageObject.isContentUnread();
             final long fileSize = cell.currentMessageObject != null ? cell.currentMessageObject.loadedFileSize : 0;

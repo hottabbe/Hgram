@@ -53,6 +53,8 @@ import androidx.core.graphics.ColorUtils;
 import top.qwq2333.nullgram.utils.StringUtils;
 import xyz.nextalone.nagram.NaConfig;
 import xyz.nextalone.nagram.helper.MessageHelper;
+import xyz.nextalone.nagram.hgram.HgramAlbumLayout;
+import xyz.nextalone.nagram.hgram.HgramConfig;
 import xyz.nextalone.nagram.ui.syntaxhighlight.SyntaxHighlight;
 
 import org.telegram.PhoneFormat.PhoneFormat;
@@ -1361,10 +1363,12 @@ public class MessageObject {
         public MessageObject captionMessage;
         public boolean isDocuments;
         public boolean captionAbove;
+        public boolean hgramCompactAlbum;
 
         public int cachedWidthForCaption = -1;
 
         public GroupedMessagePosition getPosition(MessageObject msg) {
+            ensureLayoutCurrent();
             if (msg == null) {
                 return null;
             }
@@ -1376,6 +1380,7 @@ public class MessageObject {
         }
 
         private int maxSizeWidth = 800;
+        private int compactAlbumLayoutVersion = -1;
 
         public final TransitionParams transitionParams = new TransitionParams();
 
@@ -1411,6 +1416,8 @@ public class MessageObject {
         public boolean reversed;
 
         public void calculate() {
+            compactAlbumLayoutVersion = HgramConfig.getCompactMediaAlbumsVersion();
+            hgramCompactAlbum = false;
             posArray.clear();
             positions.clear();
             positionsArray.clear();
@@ -1435,6 +1442,9 @@ public class MessageObject {
             boolean forceCalc = false;
             boolean needShare = false;
             boolean isMusic = false;
+            boolean hasCompactMode = false;
+            boolean hasDocuments = false;
+            boolean hasPaidMedia = false;
             hasSibling = false;
 
             hasCaption = false;
@@ -1443,6 +1453,10 @@ public class MessageObject {
             captionAbove = false;
             for (int a = (reversed ? count - 1 : 0); (reversed ? a >= 0 : a < count);) {
                 MessageObject messageObject = messages.get(a);
+                hasCompactMode |= messageObject.isCompactMode();
+                hasDocuments |= messageObject.isDocument() || messageObject.isMusic();
+                hasPaidMedia |= messageObject.type == TYPE_PAID_MEDIA
+                        || getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaPaidMedia;
                 if (a == (reversed ? count - 1 : 0)) {
                     messageObject.isOutOwnerCached = null;
                     isOut = messageObject.isOutOwner();
@@ -1526,6 +1540,33 @@ public class MessageObject {
             if (needShare) {
                 maxSizeWidth -= 50;
                 firstSpanAdditionalSize += 50;
+            }
+
+            final boolean nativeSibling = HgramAlbumLayout.isNativeSibling(
+                    count, posArray.get(0).aspectRatio, forceCalc);
+            final boolean[] albumAvatars = isOut ? null : new boolean[count];
+            if (albumAvatars != null) {
+                for (int i = 0; i < count; i++) {
+                    albumAvatars[i] = messages.get(i).needDrawAvatarInternal();
+                }
+            }
+            final HgramAlbumLayout.Layout albumLayout = HgramAlbumLayout.createIfEligible(
+                    HgramConfig.isCompactMediaAlbumsEnabled(), count, hasDocuments, hasCompactMode,
+                    hasPaidMedia, false, nativeSibling, maxSizeWidth, firstSpanAdditionalSize,
+                    isOut, reversed, albumAvatars);
+            if (albumLayout != null) {
+                for (int i = 0; i < count; i++) {
+                    HgramAlbumLayout.Slot slot = albumLayout.slots[i];
+                    GroupedMessagePosition position = posArray.get(i);
+                    position.set(slot.minX, slot.maxX, slot.minY, slot.maxY,
+                            slot.width, slot.height, slot.flags);
+                    position.spanSize = slot.spanSize;
+                    position.leftSpanOffset = slot.leftSpanOffset;
+                    position.edge = slot.edge;
+                }
+                maxX = albumLayout.maxX;
+                hgramCompactAlbum = true;
+                return;
             }
 
             int minHeight = dp(120);
@@ -1909,9 +1950,7 @@ public class MessageObject {
         }
 
         public MessageObject findCaptionMessageObject() {
-            if (!messages.isEmpty() && positions.isEmpty()) {
-                calculate();
-            }
+            ensureLayoutCurrent();
 
             MessageObject result = null;
             for (int i = 0; i < messages.size(); ++i) {
@@ -1928,9 +1967,7 @@ public class MessageObject {
         }
 
         public MessageObject findMessageWithFlags(int flags) {
-            if (!messages.isEmpty() && positions.isEmpty()) {
-                calculate();
-            }
+            ensureLayoutCurrent();
             for (int i = 0; i < messages.size(); i++) {
                 MessageObject object = messages.get(i);
                 MessageObject.GroupedMessagePosition position = positions.get(object);
@@ -1939,6 +1976,13 @@ public class MessageObject {
                 }
             }
             return null;
+        }
+
+        private void ensureLayoutCurrent() {
+            if (!messages.isEmpty() && (compactAlbumLayoutVersion != HgramConfig.getCompactMediaAlbumsVersion()
+                    || positions.isEmpty() && messages.size() > 1)) {
+                calculate();
+            }
         }
 
         public static class TransitionParams {

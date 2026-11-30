@@ -1156,6 +1156,8 @@ public class VoIPFragment implements
                                     if (currentUserIsVideo && VoIPService.getSharedInstance() != null) {
                                         VoIPService.getSharedInstance().requestVideoCall(false);
                                     }
+                                    xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                                            xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CALLS);
                                 }
                             });
                         }
@@ -1170,6 +1172,8 @@ public class VoIPFragment implements
                 } else {
                     if (VoIPService.getSharedState() != null) {
                         VoIPService.getSharedState().declineIncomingCall();
+                        xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                                xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CALLS);
                     } else {
                         windowView.finish();
                     }
@@ -2702,6 +2706,8 @@ public class VoIPFragment implements
                     AndroidUtilities.cancelRunOnUIThread(hideUIRunnable);
                     hideUiRunnableWaiting = false;
                     VoIPService.getSharedInstance().hangUp();
+                    xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                            xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CALLS);
                 }
             });
         }
@@ -2976,6 +2982,8 @@ public class VoIPFragment implements
                 runAcceptCallAnimation(() -> {
                     if (VoIPService.getSharedState() != null) {
                         VoIPService.getSharedState().acceptIncomingCall();
+                        xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                                xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CALLS);
                     }
                 });
             } else {

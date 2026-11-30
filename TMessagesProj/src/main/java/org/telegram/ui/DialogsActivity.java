@@ -4021,6 +4021,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     }
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.dialogsNeedReload);
                     hideActionMode(true);
+                    if (hgramChanged > 0 && !hgramPersistFailed) {
+                        xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                                xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_SECRET_SPACE);
+                    }
                 } else if (id == add_to_folder) {
                     FiltersListBottomSheet sheet = new FiltersListBottomSheet(DialogsActivity.this, selectedDialogs);
                     sheet.setDelegate((filter, checked) -> {

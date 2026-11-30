@@ -893,6 +893,11 @@ public class FileLoadOperation {
                 updateDownloadByteBudget();
             }
         }
+        if (key == null && !encryptFile && stream == null && !isStory
+                && !isPreloadVideoOperation && !isStream && !forceSmallChunk
+                && !ApplicationLoader.isConnectionSlow()) {
+            currentMaxDownloadRequests = xyz.nextalone.nagram.hgram.HgramConfig.getDownloadThreads();
+        }
         final boolean alreadyStarted = state != stateIdle;
         final boolean wasPaused = paused;
         paused = false;

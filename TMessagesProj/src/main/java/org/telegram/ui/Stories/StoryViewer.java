@@ -1989,7 +1989,8 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         if (peerView == null) {
             return;
         }
-        if (!peerView.switchToNext(forward)) {
+        final boolean switched = peerView.switchToNext(forward);
+        if (!switched) {
             if (!storiesViewPager.switchToNext(forward)) {
                 if (forward) {
                     close(true);
@@ -2001,6 +2002,10 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             } else {
                 storiesViewPager.lockTouchEvent(150);
             }
+        }
+        if (switched) {
+            xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                    xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_STORIES);
         }
     }
 

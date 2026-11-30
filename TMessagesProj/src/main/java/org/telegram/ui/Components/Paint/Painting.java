@@ -229,7 +229,8 @@ public class Painting {
                 }
 
                 if (helperShown) {
-                    BotWebViewVibrationEffect.SELECTION_CHANGE.vibrate();
+                    xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                            xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CAMERA_PAINT);
                 }
             } else if (shape != helperShape) {
                 helperShape = shape;
@@ -290,7 +291,8 @@ public class Painting {
         helperApplyAnimator.setDuration(350);
         helperApplyAnimator.start();
 
-        BotWebViewVibrationEffect.IMPACT_RIGID.vibrate();
+        xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_CAMERA_PAINT);
         return true;
     }
 

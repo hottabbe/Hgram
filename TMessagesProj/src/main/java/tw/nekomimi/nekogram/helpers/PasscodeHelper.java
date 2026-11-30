@@ -48,6 +48,8 @@ public class PasscodeHelper {
                     }
                 }
                 lastPasscodeWasHgramDecoy = true;
+                xyz.nextalone.nagram.hgram.HgramHaptics.play(
+                        xyz.nextalone.nagram.hgram.HgramHapticProfile.PLACE_SECRET_SPACE);
                 return true;
             }
         }

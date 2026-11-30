@@ -1,9 +1,8 @@
 package xyz.nextalone.nagram.hgram;
 
 /**
- * Pure state of the ✨ summarize button while a request is in flight. Kept outside the view so the
- * loading look can be asserted without a recycled cell; button geometry and visibility rules stay
- * where they were.
+ * Pure state of the ✨ summarize button. Kept outside the view so visibility and loading can be
+ * asserted without a recycled cell; bubble geometry stays in {@link HgramSummarizer}.
  */
 public final class HgramSummaryButtonState {
 
@@ -20,5 +19,24 @@ public final class HgramSummaryButtonState {
      */
     public static boolean isLoading(boolean drawSummarizeButton, boolean inFlight, boolean summaryOpen) {
         return drawSummarizeButton && inFlight && !summaryOpen;
+    }
+
+    /** Compact cells, merged chains and secret chats never expose the local summarize button. */
+    public static boolean isContextVisible(boolean compactMode, boolean hasMergeChain,
+                                           boolean secretChat) {
+        return !compactMode && !hasMergeChain && !secretChat;
+    }
+
+    /**
+     * Visibility after the cell has checked its bind context. Voice summaries carry their own
+     * private-chat eligibility; text and persisted summaries require the Hgram bind gate. The
+     * upstream translation fallback remains available independently of that gate.
+     */
+    public static boolean isVisible(boolean hgramSummaryAllowed, boolean voiceButtonVisible,
+                                    boolean existingSummaryOpen, boolean textEligible,
+                                    boolean translationSummarizable) {
+        if (voiceButtonVisible) return true;
+        if (hgramSummaryAllowed && (existingSummaryOpen || textEligible)) return true;
+        return translationSummarizable;
     }
 }

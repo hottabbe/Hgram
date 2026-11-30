@@ -103,6 +103,13 @@ public class HgramSttService extends Service {
                 clearPendingKillState();
                 return;
             }
+            if (type == KILL_TYPE_ABANDONED && processKillState.activeRequestId != null) {
+                // Native work can outlive the client's 30s window. Never kill an active request;
+                // check again after another abandoned window.
+                FileLog.e("HgramSTT abandoned-kill deferred: request still active");
+                scheduleAbandonedKill(requestId, "still active");
+                return;
+            }
             if (type == KILL_TYPE_ABANDONED) {
                 FileLog.e("HgramSTT abandoned-kill: request abandoned");
             }
@@ -120,6 +127,7 @@ public class HgramSttService extends Service {
     private String activeEngine;
     private String activeLanguage;
     private Messenger replyTo;
+    private volatile boolean lowMemoryFailure;
     private boolean hasBindings;
     private int idleGeneration;
     private Runnable idleTimeoutRunnable;
@@ -207,6 +215,33 @@ public class HgramSttService extends Service {
         super.onDestroy();
     }
 
+    @Override
+    public void onLowMemory() {
+        handleLowMemory();
+        super.onLowMemory();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            handleLowMemory();
+        }
+        super.onTrimMemory(level);
+    }
+
+    private void handleLowMemory() {
+        final String requestId = activeRequestId;
+        if (requestId == null) {
+            releaseRecognizers();
+            return;
+        }
+        lowMemoryFailure = true;
+        cancelRequest(requestId);
+        sendError(replyTo, requestId, HgramSttProtocol.ERROR_LOW_MEMORY);
+        // Keep activeRequestId owned until the worker leaves transcribe(): the process-kill
+        // guard must not reap native work that is still unwinding.
+    }
+
     private boolean handleCommand(Message message) {
         switch (message.what) {
             case HgramSttProtocol.MSG_START:
@@ -261,6 +296,12 @@ public class HgramSttService extends Service {
             finishRequest(requestId);
             return;
         }
+        lowMemoryFailure = false;
+        if (!hasEnoughMemory(engine)) {
+            sendError(reply, requestId, HgramSttProtocol.ERROR_LOW_MEMORY);
+            finishRequest(requestId);
+            return;
+        }
         sendStarted(reply, requestId);
         executor.execute(() -> runRequest(requestId, filePath, engine, language, cacheFreeMb, reply));
     }
@@ -268,14 +309,18 @@ public class HgramSttService extends Service {
     private void runRequest(String requestId, String filePath, String engine, String language, int cacheFreeMb, Messenger reply) {
         if (!hasEnoughMemory(engine)) {
             sendError(reply, requestId, HgramSttProtocol.ERROR_LOW_MEMORY);
+            releaseRecognizers();
+            stopForegroundCompat();
             finishRequest(requestId);
             return;
         }
         String text = "";
+        boolean failed = false;
         try {
             final File file = new File(filePath);
             if (!file.isFile()) {
                 sendError(reply, requestId, HgramSttProtocol.ERROR_GENERAL);
+                failed = true;
             } else {
                 text = HgramOfflineTranscriber.transcribeForService(
                         file, engine, language, requestId, cacheFreeMb,
@@ -284,15 +329,22 @@ public class HgramSttService extends Service {
             }
         } catch (Throwable t) {
             FileLog.e(t);
-            sendError(reply, requestId, HgramSttProtocol.ERROR_GENERAL);
+            if (!lowMemoryFailure) {
+                sendError(reply, requestId, HgramSttProtocol.ERROR_GENERAL);
+            }
+            failed = true;
+        } finally {
+            if (lowMemoryFailure) {
+                failed = true;
+            }
+            if (HgramSttResultPolicy.shouldSendDone(failed)) {
+                final boolean cancelled = HgramOfflineTranscriber.consumeCancelled(requestId);
+                sendDone(reply, requestId, text, cancelled);
+            }
+            releaseRecognizers();
+            stopForegroundCompat();
+            finishRequest(requestId);
         }
-        final boolean cancelled = HgramOfflineTranscriber.consumeCancelled(requestId);
-        if (!cancelled) {
-            sendDone(reply, requestId, text, false);
-        } else {
-            sendDone(reply, requestId, text, true);
-        }
-        finishRequest(requestId);
     }
 
     private void cancelRequest(String requestId) {
@@ -455,7 +507,8 @@ public class HgramSttService extends Service {
             // above the model file. The previous 2x model threshold (~610 MB) rejected
             // devices that could transcribe; keep the measured headroom instead.
             final long required = HgramGigaAmRecognizer.MODEL_SIZE_BYTES + 220L * 1024L * 1024L;
-            return info.availMem >= required;
+            return HgramSttMemoryPolicy.hasEnough(
+                    info.availMem, required, info.lowMemory, manager.isLowRamDevice());
         } catch (Throwable t) {
             return true;
         }

@@ -13,6 +13,8 @@ import android.os.Messenger;
 import android.os.RemoteException;
 import android.os.SystemClock;
 
+import org.telegram.messenger.FileLog;
+
 import java.util.ArrayDeque;
 import java.util.Iterator;
 import java.util.Objects;
@@ -39,6 +41,8 @@ public final class HgramSttClient {
         public final int cacheFreeMb;
         public final Callback callback;
         boolean cancelled;
+        boolean outputReceived;
+        boolean processRetried;
         int busyRetries;
 
         public Request(String requestId, String filePath, int account, String engine, String language, int cacheFreeMb, Callback callback) {
@@ -102,6 +106,8 @@ public final class HgramSttClient {
     private boolean bound;
     private boolean startSent;
     private Request request;
+    private Request retryAfterLoss;
+    private Runnable retryAfterLossRunnable;
 
     private HgramSttClient() {
         connectTimeout = () -> {
@@ -176,6 +182,17 @@ public final class HgramSttClient {
         if (requestId == null) {
             return;
         }
+        if (retryAfterLoss != null && Objects.equals(retryAfterLoss.requestId, requestId)) {
+            final Request retry = retryAfterLoss;
+            retry.cancelled = true;
+            retryAfterLoss = null;
+            if (retryAfterLossRunnable != null) {
+                handler.removeCallbacks(retryAfterLossRunnable);
+                retryAfterLossRunnable = null;
+            }
+            retry.callback.onFinished("", true, HgramSttProtocol.ERROR_NONE);
+            return;
+        }
         final Request current = request;
         if (current != null && Objects.equals(current.requestId, requestId)) {
             current.cancelled = true;
@@ -241,8 +258,10 @@ public final class HgramSttClient {
         handler.removeCallbacks(startTimeout);
         switch (message.what) {
             case HgramSttProtocol.MSG_STARTED:
+                current.outputReceived = true;
                 break;
             case HgramSttProtocol.MSG_PARTIAL: {
+                current.outputReceived = true;
                 if (!current.cancelled) {
                     current.callback.onPartial(data.getString(HgramSttProtocol.EXTRA_TEXT, ""));
                 }
@@ -305,6 +324,32 @@ public final class HgramSttClient {
 
     private void handleProcessLost() {
         lastProcessFailureAt = SystemClock.elapsedRealtime();
+        final Request current = request;
+        FileLog.e("HgramSTT client process lost: request="
+                + (current != null ? current.requestId : "none")
+                + " pending=" + pending.size());
+        if (current != null && HgramSttRetryPolicy.canRetry(
+                current.cancelled, current.outputReceived, current.processRetried)) {
+            current.processRetried = true;
+            retryAfterLoss = current;
+            request = null;
+            startSent = false;
+            handler.removeCallbacks(connectTimeout);
+            handler.removeCallbacks(startTimeout);
+            unbind();
+            final Request retry = current;
+            retryAfterLossRunnable = () -> {
+                if (retryAfterLoss != retry) {
+                    return;
+                }
+                retryAfterLoss = null;
+                retryAfterLossRunnable = null;
+                pending.addFirst(retry);
+                startNext();
+            };
+            handler.postDelayed(retryAfterLossRunnable, PROCESS_FAILURE_COOLDOWN_MS);
+            return;
+        }
         Request queued;
         while ((queued = pending.pollFirst()) != null) {
             queued.cancelled = true;

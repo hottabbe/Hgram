@@ -338,7 +338,9 @@ public class FileUploadOperation {
                     }
                     uploadChunkSize = chunkSize;
                 }
-                maxRequestsCount = Math.max(1, (slowNetwork ? maxUploadingSlowNetworkKBytes : maxUploadingKBytes) / uploadChunkSize);
+                maxRequestsCount = slowNetwork
+                        ? Math.max(1, maxUploadingSlowNetworkKBytes / uploadChunkSize)
+                        : Math.max(1, Math.min(16, xyz.nextalone.nagram.hgram.HgramConfig.getUploadThreads()));
                 // TDLib uploads premium files over 8 sessions.
                 uploadConnectionsCount = AccountInstance.getInstance(currentAccount).getUserConfig().isPremium() ? ConnectionsManager.UploadConnectionsCountPremium : 4;
 
@@ -479,6 +481,10 @@ public class FileUploadOperation {
                 }
             }
 
+            if (!xyz.nextalone.nagram.hgram.HgramUploadGate.hasCapacity(
+                    currentUploadRequetsCount, maxRequestsCount)) {
+                return;
+            }
             if (estimatedSize != 0) {
                 if (readBytesCount + uploadChunkSize > availableSize) {
                     return;
