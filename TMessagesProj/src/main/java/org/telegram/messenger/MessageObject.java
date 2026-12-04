@@ -54,6 +54,7 @@ import top.qwq2333.nullgram.utils.StringUtils;
 import xyz.nextalone.nagram.NaConfig;
 import xyz.nextalone.nagram.helper.MessageHelper;
 import xyz.nextalone.nagram.hgram.HgramAlbumLayout;
+import xyz.nextalone.nagram.hgram.HgramParallaxAlbum;
 import xyz.nextalone.nagram.hgram.HgramConfig;
 import xyz.nextalone.nagram.ui.syntaxhighlight.SyntaxHighlight;
 
@@ -1451,8 +1452,10 @@ public class MessageObject {
             boolean checkCaption = true;
 
             captionAbove = false;
+            boolean useCompactAlbum = HgramConfig.isCompactMediaAlbumsEnabled();
             for (int a = (reversed ? count - 1 : 0); (reversed ? a >= 0 : a < count);) {
                 MessageObject messageObject = messages.get(a);
+                useCompactAlbum = useCompactAlbum && HgramParallaxAlbum.supports(messageObject);
                 hasCompactMode |= messageObject.isCompactMode();
                 hasDocuments |= messageObject.isDocument() || messageObject.isMusic();
                 hasPaidMedia |= messageObject.type == TYPE_PAID_MEDIA
@@ -1551,7 +1554,7 @@ public class MessageObject {
                 }
             }
             final HgramAlbumLayout.Layout albumLayout = HgramAlbumLayout.createIfEligible(
-                    HgramConfig.isCompactMediaAlbumsEnabled(), count, hasDocuments, hasCompactMode,
+                    useCompactAlbum, count, hasDocuments, hasCompactMode,
                     hasPaidMedia, false, nativeSibling, maxSizeWidth, firstSpanAdditionalSize,
                     isOut, reversed, albumAvatars);
             if (albumLayout != null) {

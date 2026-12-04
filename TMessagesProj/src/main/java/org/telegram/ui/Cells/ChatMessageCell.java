@@ -273,13 +273,10 @@ import tw.nekomimi.nekogram.NekoXConfig;
 import tw.nekomimi.nekogram.helpers.TimeStringHelper;
 import tw.nekomimi.nekogram.utils.NeteaseEmbed;
 import xyz.nextalone.nagram.NaConfig;
-import xyz.nextalone.nagram.hgram.HgramAlbumState;
-import xyz.nextalone.nagram.hgram.HgramCompactAlbumRenderer;
+import xyz.nextalone.nagram.hgram.HgramParallaxAlbum;
 import xyz.nextalone.nagram.hgram.HgramConfig;
 import xyz.nextalone.nagram.hgram.HgramContentHeuristics;
 import xyz.nextalone.nagram.hgram.HgramFeedCollapseState;
-import xyz.nextalone.nagram.hgram.HgramHaptics;
-import xyz.nextalone.nagram.hgram.HgramHapticProfile;
 import xyz.nextalone.nagram.hgram.HgramPostDeduplicator;
 import xyz.nextalone.nagram.hgram.HgramShortChainLayout;
 import xyz.nextalone.nagram.hgram.HgramShortChainPayload;
@@ -553,6 +550,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             visibleImageHeight -= clipBottom;
         }
         photoImage.setSkipUpdateFrame(skipFrameUpdate = visibleImageHeight / photoImage.getImageHeight() < 0.25f);
+        updateHgramAlbumVisibility();
     }
 
     public void setParentBounds(float chatListViewPaddingTop, int blurredViewBottomOffset) {
@@ -684,6 +682,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
 
         default void didPressImage(ChatMessageCell cell, float x, float y, boolean fullPreview) {
+        }
+
+        default void didPressAlbumImage(ChatMessageCell cell, MessageObject message, float x, float y) {
+            didPressImage(cell, x, y, false);
         }
 
         default void didPressPollMedia(ChatMessageCell cell, ImageReceiver imageReceiver, TLRPC.PollAnswer answer, TLRPC.MessageMedia media, float x, float y, int unshuffledIndex) {
@@ -1774,18 +1776,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private boolean hgramMeasureRequestPending;
     private final Paint hgramDuplicateBackgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint hgramDuplicateTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private ArrayList<ImageReceiver> hgramAlbumReceivers;
-    private ArrayList<ImageReceiver> hgramAlbumBlurReceivers;
-    private boolean[] hgramAlbumPlayable;
-    private long hgramAlbumGroupId = -1;
-    private boolean hgramAlbumReversed;
-    private int hgramAlbumIndex;
-    private float hgramAlbumDownX;
-    private boolean hgramAlbumSwiping;
-    private float hgramAlbumOffset;
-    private float hgramAlbumStartOffset;
-    private ValueAnimator hgramAlbumAnimator;
-    private final HgramCompactAlbumRenderer hgramAlbumRenderer = new HgramCompactAlbumRenderer();
+    private HgramParallaxAlbum hgramAlbum;
     public static final int HGRAM_ACTION_COLLAPSE = 0x0f3a0101;
     private static final int HGRAM_ACTION_ALBUM_NEXT = 0x0f3a0102;
     private static final int HGRAM_ACTION_ALBUM_PREV = 0x0f3a0103;
@@ -4872,46 +4863,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public boolean onTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) lastTouchDownTime = event.getDownTime();
         if (checkHgramShortTouch(event)) return true;
-        if (isHgramAlbumActive() && hgramAlbumReceivers != null && hgramAlbumReceivers.size() > 1) {
-            float x = event.getX();
-            int action = event.getAction();
-            if (action == MotionEvent.ACTION_DOWN) {
-                if (hgramAlbumAnimator != null) {
-                    hgramAlbumAnimator.end();
-                }
-                hgramAlbumDownX = x;
-                hgramAlbumStartOffset = hgramAlbumOffset;
-                hgramAlbumSwiping = false;
-            } else if (action == MotionEvent.ACTION_MOVE) {
-                if (!hgramAlbumSwiping && Math.abs(x - hgramAlbumDownX) > dp(12)) {
-                    hgramAlbumSwiping = true;
-                    cancelCheckLongPress();
-                    isPressed = false;
-                    invalidate();
-                    if (getParent() != null) {
-                        getParent().requestDisallowInterceptTouchEvent(true);
-                    }
-                }
-                if (hgramAlbumSwiping) {
-                    float width = HgramCompactAlbumRenderer.effectiveWidth(
-                            photoImage.getImageWidth(), getMeasuredWidth());
-                    hgramAlbumOffset = HgramAlbumState.clampOffset(
-                            hgramAlbumStartOffset + (x - hgramAlbumDownX), width);
-                    invalidate();
-                    return true;
-                }
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                if (hgramAlbumSwiping) {
-                    hgramAlbumSwiping = false;
-                    float width = HgramCompactAlbumRenderer.effectiveWidth(
-                            photoImage.getImageWidth(), getMeasuredWidth());
-                    HgramAlbumState.GestureDecision decision = HgramAlbumState.resolveGesture(
-                            action == MotionEvent.ACTION_UP, hgramAlbumOffset, width, dp(40),
-                            LocaleController.isRTL);
-                    settleHgramAlbum(decision);
-                    return true;
-                }
-            }
+        if (event.getActionMasked() != MotionEvent.ACTION_DOWN && checkHgramAlbumTouch(event)) {
+            return true;
         }
         if (isHgramDuplicateCollapsed()) {
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
@@ -4986,6 +4939,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return true;
         }
 
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN && checkHgramAlbumTouch(event)) {
+            return true;
+        }
+
         if (videoPlayerRewinder != null && videoPlayerRewinder.rewindCount > 0) {
             if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
                 getParent().requestDisallowInterceptTouchEvent(false);
@@ -5031,7 +4988,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (!result) {
             result = checkNameStatusMotionEvent(event);
         }
-        if (!result) {
+        if (!result && !isHgramStandaloneAlbumGroup()) {
             result = checkPinchToZoom(event);
         }
         if (!result) {
@@ -5046,7 +5003,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (!result && topicSeparator != null) {
             result = topicSeparator.onTouchEvent(event, true);
         }
-        if (!result) {
+        if (!result && !isHgramStandaloneAlbumGroup()) {
             result = checkOtherButtonMotionEvent(event);
         }
         if (!result) {
@@ -5085,7 +5042,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (!result) {
             result = checkEffectMotionEvent(event);
         }
-        if (!result) {
+        if (!result && !isHgramStandaloneAlbumGroup()) {
             result = checkPhotoImageMotionEvent(event);
         }
         if (!result) {
@@ -6459,11 +6416,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (groupMedia != null) {
             groupMedia.onDetachedFromWindow();
         }
-        if (hgramAlbumAnimator != null) {
-            hgramAlbumAnimator.cancel();
-            hgramAlbumAnimator = null;
-        }
-        detachHgramAlbumReceivers();
         avatarImage.onDetachedFromWindow();
         if (compactForwardRow != null) {
             compactForwardRow.avatar.onDetachedFromWindow();
@@ -6640,7 +6592,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (groupMedia != null) {
             groupMedia.onAttachedToWindow();
         }
-        attachHgramAlbumReceivers();
         updateFlagSecure();
 
         if (currentMessageObject != null && currentMessageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW && unlockLayout != null) {
@@ -6690,6 +6641,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         boolean newAttachState = attachedToWindow;
         if (newAttachState != imageReceiversAttachState) {
             imageReceiversAttachState = newAttachState;
+            if (hgramAlbum != null) {
+                hgramAlbum.setAttached(newAttachState);
+            }
             if (newAttachState) {
                 radialProgress.onAttachedToWindow();
                 videoRadialProgress.onAttachedToWindow();
@@ -9278,7 +9232,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 }
 
                 photoImage.setAllowDecodeSingleFrame(true);
-                if (messageObject.isVideo()) {
+                if (isHgramStandaloneAlbumGroup()) {
+                    photoImage.setAllowStartAnimation(false);
+                } else if (messageObject.isVideo()) {
                     photoImage.setAllowStartAnimation(true);
                 } else if (messageObject.isRoundVideo()) {
                     MessageObject playingMessage = MediaController.getInstance().getPlayingMessageObject();
@@ -10332,7 +10288,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     }
 
                     final int cacheType = currentMessageObject.shouldEncryptPhotoOrVideo() ? ImageLoader.CACHE_TYPE_ENCRYPTED : ImageLoader.CACHE_TYPE_NONE;
-                    if (currentMessageObject.sendPreviewEntry != null) {
+                    if (isHgramStandaloneAlbumGroup()) {
+                        autoPlayingMedia = false;
+                        photoImage.clearImage();
+                    } else if (currentMessageObject.sendPreviewEntry != null) {
                         photoImage.setCrossfadeWithOldImage(false);
                         if (currentMessageObject.sendPreviewEntry.thumbPath != null) {
                             photoImage.setImage(ImageLocation.getForPath(currentMessageObject.sendPreviewEntry.thumbPath), null, null, null, null, null, currentMessageObject.sendPreviewEntry.thumb, 0, null, messageObject, 0);
@@ -11209,7 +11168,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
         highlightCaptionToSetStart = highlightCaptionToSetEnd = -1;
 
-        setupHgramAlbum(messageObject);
+        setupHgramAlbum();
 
         updateFlagSecure();
     }
@@ -11274,6 +11233,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private boolean needHide;
 
     public void checkVideoPlayback(boolean allowStart, Bitmap thumb) {
+        if (isHgramStandaloneAlbumGroup()) {
+            updateHgramAlbumVisibility();
+            return;
+        }
         if (currentMessageObject.isVideo()) {
             if (MediaController.getInstance().isPlayingMessage(currentMessageObject)) {
                 photoImage.setAllowStartAnimation(false);
@@ -13390,6 +13353,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 videoRadialProgress.setProgressRect(videoButtonX, videoButtonY, videoButtonX + dp(24), videoButtonY + dp(24));
             }
         }
+        hgramFooterFrame = -1;
+        updateHgramAlbumBounds();
     }
 
     public boolean needDelayRoundProgressDraw() {
@@ -15336,6 +15301,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     public void updateButtonState(boolean ifSame, boolean animated, boolean fromSet) {
         if (currentMessageObject == null) {
+            return;
+        }
+        if (isHgramStandaloneAlbumGroup()) {
+            DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
             return;
         }
         if (currentMessageObject.type == MessageObject.TYPE_STORY && currentMessageObject.isVideoStory()) {
@@ -18241,152 +18210,115 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 && currentMessagesGroup != null && currentMessagesGroup.hgramCompactAlbum;
     }
 
-    private void setupHgramAlbum(MessageObject messageObject) {
+    private void setupHgramAlbum() {
+        hgramFooterFrame = -1;
         if (!isHgramCompactAlbumHead()) {
-            if (hgramAlbumReceivers != null) {
-                clearHgramAlbum();
+            if (hgramAlbum != null) {
+                hgramAlbum.clear();
             }
             return;
         }
-        long groupId = currentMessagesGroup.messages.get(0).getGroupId();
-        int count = currentMessagesGroup.messages.size();
-        boolean reversed = currentMessagesGroup.reversed;
-        if (hgramAlbumReceivers != null && hgramAlbumGroupId == groupId
-                && hgramAlbumReversed == reversed && hgramAlbumReceivers.size() == count) {
-            return;
+        if (hgramAlbum == null) {
+            hgramAlbum = new HgramParallaxAlbum(this);
+            hgramAlbum.setAttached(attachedToWindow);
         }
-        clearHgramAlbum();
-        hgramAlbumGroupId = groupId;
-        hgramAlbumReversed = reversed;
-        hgramAlbumIndex = 0;
-        hgramAlbumReceivers = new ArrayList<>(count);
-        hgramAlbumBlurReceivers = new ArrayList<>(count);
-        hgramAlbumPlayable = new boolean[count];
-        // The group may be laid out in reverse; receivers follow the visual card order.
-        for (int i = 0; i < count; i++) {
-            MessageObject message = currentMessagesGroup.messages.get(
-                    HgramAlbumState.messageIndex(i, count, reversed));
-            ImageReceiver receiver = new ImageReceiver(this);
-            receiver.setCurrentAccount(currentAccount);
-            receiver.setRoundRadius(AndroidUtilities.dp(9));
-            bindHgramAlbumReceiver(receiver, message);
-            hgramAlbumReceivers.add(receiver);
-            hgramAlbumPlayable[i] = message.isVideo() || message.isGif();
-            ImageReceiver blurredReceiver = new ImageReceiver(this);
-            blurredReceiver.setCurrentAccount(currentAccount);
-            blurredReceiver.setRoundRadius(AndroidUtilities.dp(9));
-            bindHgramAlbumReceiver(blurredReceiver, message, true);
-            hgramAlbumBlurReceivers.add(blurredReceiver);
-        }
-        if (attachedToWindow) {
-            attachHgramAlbumReceivers();
+        hgramAlbum.bind(currentMessagesGroup, currentAccount);
+        updateHgramAlbumVisibility();
+    }
+
+    private void updateHgramAlbumVisibility() {
+        if (hgramAlbum != null) {
+            MessageObject message = hgramAlbum.getCurrentMessage();
+            hgramAlbum.setVisible(message != null && visibleOnScreen && !skipFrameUpdate
+                    && !HgramConfig.isAntiPeekActive() && !PhotoViewer.isShowingImage(message));
         }
     }
 
-    /** Message currently shown in the stack, so a tap opens the selected visual card. */
-    public MessageObject getHgramAlbumMessage() {
-        if (!isHgramAlbumActive() || hgramAlbumReceivers == null || hgramAlbumReceivers.isEmpty()) {
+    private void updateHgramAlbumBounds() {
+        if (hgramAlbum == null || !isHgramCompactAlbumHead()) {
+            return;
+        }
+        float y = photoImage.getImageY();
+        if (drawNameLayout && nameLayout != null) {
+            y = Math.max(y, nameY + nameLayout.getHeight() + dp(7));
+        }
+        float footerTop = getHgramAlbumFooterTop() - getTop() - getPaddingTop();
+        float bottom = Math.min(photoImage.getImageY2(), footerTop);
+        hgramAlbum.setBounds(photoImage.getImageX(), y, photoImage.getImageWidth(),
+                Math.max(0, bottom - y), dp(SharedConfig.bubbleRadius));
+    }
+
+    public boolean isInsideHgramAlbum(float x, float y) {
+        if (!isHgramCompactAlbumHead() || hgramAlbum == null || HgramConfig.isAntiPeekActive()) {
+            return false;
+        }
+        updateHgramAlbumBounds();
+        return hgramAlbum.contains(x, y - getPaddingTop());
+    }
+
+    public ImageReceiver getHgramAlbumPlaceImage(MessageObject message, boolean closing) {
+        if (!isHgramCompactAlbumHead() || hgramAlbum == null || HgramConfig.isAntiPeekActive()) {
             return null;
         }
-        int count = currentMessagesGroup.messages.size();
-        int index = HgramAlbumState.messageIndex(hgramAlbumIndex, count, hgramAlbumReversed);
-        return index >= 0 && index < count ? currentMessagesGroup.messages.get(index) : null;
+        updateHgramAlbumBounds();
+        return hgramAlbum.getPlaceImage(message, closing);
     }
 
-    private void attachHgramAlbumReceivers() {
-        if (hgramAlbumReceivers != null) {
-            for (ImageReceiver receiver : hgramAlbumReceivers) receiver.onAttachedToWindow();
+    private boolean checkHgramAlbumTouch(MotionEvent event) {
+        if (hgramAlbum == null || !isHgramCompactAlbumHead()) {
+            return false;
         }
-        if (hgramAlbumBlurReceivers != null) {
-            for (ImageReceiver receiver : hgramAlbumBlurReceivers) receiver.onAttachedToWindow();
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN && !isInsideHgramAlbum(event.getX(), event.getY())) {
+            return false;
         }
-    }
-
-    private void detachHgramAlbumReceivers() {
-        if (hgramAlbumReceivers != null) {
-            for (ImageReceiver receiver : hgramAlbumReceivers) receiver.onDetachedFromWindow();
+        float offsetY = getPaddingTop();
+        event.offsetLocation(0, -offsetY);
+        int result = hgramAlbum.onTouchEvent(event);
+        event.offsetLocation(0, offsetY);
+        if (result == HgramParallaxAlbum.NONE) {
+            return false;
         }
-        if (hgramAlbumBlurReceivers != null) {
-            for (ImageReceiver receiver : hgramAlbumBlurReceivers) receiver.onDetachedFromWindow();
-        }
-    }
-
-    private void clearHgramAlbum() {
-        if (hgramAlbumAnimator != null) {
-            hgramAlbumAnimator.cancel();
-            hgramAlbumAnimator = null;
-        }
-        hgramAlbumOffset = 0;
-        hgramAlbumStartOffset = 0;
-        hgramAlbumDownX = 0;
-        hgramAlbumSwiping = false;
-        if (hgramAlbumReceivers != null) {
-            for (ImageReceiver receiver : hgramAlbumReceivers) {
-                receiver.clearImage();
+        if (action == MotionEvent.ACTION_DOWN) {
+            lastTouchX = getEventX(event);
+            lastTouchY = getEventY(event);
+            hadLongPress = false;
+            disallowLongPress = false;
+            startCheckLongPress();
+        } else if (result != HgramParallaxAlbum.PRESSED) {
+            cancelCheckLongPress();
+            if (result == HgramParallaxAlbum.TAP && !hadLongPress && (delegate == null || delegate.canPerformActions())) {
+                openHgramAlbumImage(getEventX(event), getEventY(event));
             }
-            hgramAlbumReceivers = null;
-        }
-        if (hgramAlbumBlurReceivers != null) {
-            for (ImageReceiver receiver : hgramAlbumBlurReceivers) receiver.clearImage();
-            hgramAlbumBlurReceivers = null;
-        }
-        hgramAlbumPlayable = null;
-        hgramAlbumGroupId = -1;
-        hgramAlbumReversed = false;
-        hgramAlbumIndex = 0;
-    }
-
-    private void bindHgramAlbumReceiver(ImageReceiver receiver, MessageObject message) {
-        bindHgramAlbumReceiver(receiver, message, false);
-    }
-
-    private void bindHgramAlbumReceiver(ImageReceiver receiver, MessageObject message, boolean forceBlur) {
-        if (message == null || message.messageOwner == null) {
-            return;
-        }
-        String filter = currentPhotoFilter;
-        if (filter == null) {
-            int w = (int) (photoImage.getImageWidth() / AndroidUtilities.density);
-            int h = (int) (photoImage.getImageHeight() / AndroidUtilities.density);
-            if (w <= 0 || h <= 0) {
-                w = Math.max(1, (int) (AndroidUtilities.displaySize.x * 0.6f / AndroidUtilities.density));
-                h = w;
-            }
-            filter = w + "_" + h;
-        }
-        String mainFilter = forceBlur || message.needDrawBluredPreview() ? filter + "_b1" : filter;
-        TLRPC.MessageMedia media = getMedia(message.messageOwner);
-        if (media instanceof TLRPC.TL_messageMediaPhoto && media.photo != null) {
-            TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(media.photo.sizes, AndroidUtilities.getPhotoSize());
-            TLRPC.PhotoSize thumb = FileLoader.getClosestPhotoSizeWithSize(media.photo.sizes, 40);
-            receiver.setImage(ImageLocation.getForPhoto(size, media.photo), mainFilter, ImageLocation.getForPhoto(thumb, media.photo), "b1", null, 0, "jpg", message, 1);
-        } else if (media != null && media.document != null) {
-            TLRPC.Document document = media.document;
-            TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, AndroidUtilities.getPhotoSize());
-            TLRPC.PhotoSize thumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
-            if (size != null) {
-                receiver.setImage(ImageLocation.getForDocument(size, document), mainFilter, ImageLocation.getForDocument(thumb, document), "b1", null, 0, "jpg", message, 1);
-            } else {
-                receiver.setImage(ImageLocation.getForDocument(document), mainFilter, null, null, null, 0, "jpg", message, 1);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                hadLongPress = false;
             }
         }
+        return true;
+    }
+
+    private boolean openHgramAlbumImage(float x, float y) {
+        MessageObject message = hgramAlbum != null ? hgramAlbum.getCurrentMessage() : null;
+        if (message == null || delegate == null || HgramConfig.isAntiPeekActive()) {
+            return false;
+        }
+        playSoundEffect(SoundEffectConstants.CLICK);
+        delegate.didPressAlbumImage(this, message, x, y);
+        return true;
     }
 
     private boolean isHgramCompactAlbumTail() {
-        return isHgramAlbumActive() && currentPosition != null
-                && HgramAlbumState.isTail(currentPosition.minX, currentPosition.minY);
+        return isHgramAlbumActive() && currentPosition != null && currentPosition.minY != 0;
     }
 
     private boolean isHgramCompactAlbumFooterCell() {
-        return isHgramCompactAlbumTail() && HgramAlbumState.isFooter(
-                true, currentPosition.last,
-                (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0,
-                (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0);
+        return isHgramCompactAlbumTail() && (currentPosition.last
+                || (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0
+                && (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0);
     }
 
-    public boolean isHgramCompactAlbumHead() {
-        return isHgramAlbumActive() && currentPosition != null
-                && HgramAlbumState.isHead(currentPosition.minX, currentPosition.minY);
+    private boolean isHgramCompactAlbumHead() {
+        return isHgramAlbumActive() && currentPosition != null && currentPosition.minY == 0;
     }
 
     private boolean isHgramCompactAlbumMember() {
@@ -18395,6 +18327,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     public boolean isHgramStandaloneAlbumGroup() {
         return isHgramAlbumActive();
+    }
+
+    public float getHgramAlbumMetadataOffset() {
+        // Keep Telegram's independently drawn caption, time, reactions and comments
+        // at their measured positions. The grouped background is cropped instead.
+        return 0;
     }
 
     public float getHgramAlbumFooterTop() {
@@ -18428,100 +18366,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private boolean drawHgramAlbum(Canvas canvas) {
-        if (!isHgramAlbumActive() || hgramAlbumReceivers == null || hgramAlbumReceivers.isEmpty()) {
+        if (!isHgramCompactAlbumHead() || hgramAlbum == null) {
             return false;
         }
-        float x = photoImage.getImageX();
-        float y = photoImage.getImageY();
-        float width = photoImage.getImageWidth();
-        if (drawNameLayout && nameLayout != null) {
-            y = Math.max(y, nameY + nameLayout.getHeight() + dp(7));
-        }
-        float height = photoImage.getImageHeight();
-        float footerTop = getHgramAlbumFooterTop() - getTop() - getPaddingTop();
-        height = Math.min(height, footerTop - y);
-        if (width <= 0 || height < dp(90)) {
-            return false;
-        }
-        hgramAlbumRenderer.draw(canvas, hgramAlbumReceivers, hgramAlbumBlurReceivers, hgramAlbumPlayable,
-                hgramAlbumIndex, x, y, width, height, hgramAlbumOffset, AndroidUtilities.density,
-                0xcc000000, 0xffffffff, null);
-        return true;
-    }
-
-    private void settleHgramAlbum(HgramAlbumState.GestureDecision decision) {
-        final float from = hgramAlbumOffset;
-        final float to = decision.gesture == HgramAlbumState.Gesture.NONE
-                ? 0f : decision.targetOffset;
-        if (hgramAlbumAnimator != null) {
-            hgramAlbumAnimator.cancel();
-        }
-        final ValueAnimator animator = ValueAnimator.ofFloat(from, to);
-        animator.setDuration(decision.gesture == HgramAlbumState.Gesture.NONE ? 260 : 340);
-        animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-        final boolean[] cancelled = {false};
-        animator.addUpdateListener(a -> {
-            if (hgramAlbumAnimator != a) {
-                return;
-            }
-            hgramAlbumOffset = (float) a.getAnimatedValue();
-            invalidate();
-        });
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationCancel(Animator animation) {
-                cancelled[0] = true;
-                if (hgramAlbumAnimator == animation) {
-                    hgramAlbumAnimator = null;
-                    hgramAlbumOffset = 0;
-                    hgramAlbumStartOffset = 0;
-                    hgramAlbumDownX = 0;
-                    hgramAlbumSwiping = false;
-                    if (getParent() != null) {
-                        getParent().requestDisallowInterceptTouchEvent(false);
-                    }
-                    invalidate();
-                }
-            }
-
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (hgramAlbumAnimator != animation) {
-                    return;
-                }
-                ((ValueAnimator) animation).removeAllUpdateListeners();
-                hgramAlbumAnimator = null;
-                hgramAlbumOffset = from;
-                if (!cancelled[0] && decision.gesture != HgramAlbumState.Gesture.NONE
-                        && hgramAlbumReceivers != null && !hgramAlbumReceivers.isEmpty()) {
-                    hgramAlbumIndex = HgramAlbumState.advance(
-                            hgramAlbumIndex, decision.indexDelta, hgramAlbumReceivers.size());
-                    HgramHaptics.play(HgramHapticProfile.PLACE_ALBUMS_SWIPE);
-                }
-                hgramAlbumOffset = 0;
-                hgramAlbumStartOffset = 0;
-                hgramAlbumDownX = 0;
-                hgramAlbumSwiping = false;
-                if (getParent() != null) {
-                    getParent().requestDisallowInterceptTouchEvent(false);
-                }
-                invalidate();
-            }
-        });
-        hgramAlbumAnimator = animator;
-        animator.start();
-    }
-
-    private void advanceHgramAlbum(int delta) {
-        if (hgramAlbumReceivers == null || hgramAlbumReceivers.isEmpty()) return;
-        hgramAlbumIndex = HgramAlbumState.advance(hgramAlbumIndex, delta, hgramAlbumReceivers.size());
-        hgramAlbumOffset = 0;
-        HgramHaptics.play(HgramHapticProfile.PLACE_ALBUMS_SWIPE);
-        if (hgramAlbumAnimator != null) {
-            hgramAlbumAnimator.cancel();
-            hgramAlbumAnimator = null;
-        }
-        invalidate();
+        updateHgramAlbumBounds();
+        return hgramAlbum.draw(canvas, getThemedColor(currentMessageObject.isOutOwner()
+                ? Theme.key_chat_outBubble : Theme.key_chat_inBubble));
     }
 
     boolean isHgramDuplicateCollapsed() {
@@ -23955,6 +23805,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     Paint srcOutPaint;
 
     public void drawOverlays(Canvas canvas) {
+        if (isHgramStandaloneAlbumGroup()) {
+            return;
+        }
         if (!drawFromPinchToZoom && delegate != null && delegate.getPinchToZoomHelper() != null && delegate.getPinchToZoomHelper().isInOverlayModeFor(this)) {
             return;
         }
@@ -24204,7 +24057,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             ensureContact().draw(canvas);
         }
 
-        if (drawImageButton && photoImage.getVisible() && !isSmallImage && !currentMessageObject.isRepostVideoPreview) {
+        if (!isHgramStandaloneAlbumGroup() && drawImageButton && photoImage.getVisible() && !isSmallImage && !currentMessageObject.isRepostVideoPreview) {
             if (controlsAlpha != 1.0f) {
                 radialProgress.setOverrideAlpha(controlsAlpha);
             }
@@ -24279,7 +24132,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             invalidate();
             updateSecretTimeText(currentMessageObject);
         }
-        if ((drawVideoImageButton || animatingDrawVideoImageButton != 0) && !currentMessageObject.isRepostPreview && !currentMessageObject.sendPreview && photoImage.getVisible() && !isSmallImage && !currentMessageObject.isHiddenSensitive()) {
+        if (!isHgramStandaloneAlbumGroup() && (drawVideoImageButton || animatingDrawVideoImageButton != 0) && !currentMessageObject.isRepostPreview && !currentMessageObject.sendPreview && photoImage.getVisible() && !isSmallImage && !currentMessageObject.isHiddenSensitive()) {
             float alpha = controlsAlpha;
             if (drawPhotoImage && currentMessageObject != null && currentMessageObject.hasMediaSpoilers() && currentMessageObject.isSensitive() && (!currentMessageObject.isMediaSpoilersRevealed || mediaSpoilerRevealProgress != 0 && mediaSpoilerRevealProgress < 1)) {
                 alpha *= mediaSpoilerRevealProgress;
@@ -24759,20 +24612,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             hgramShortToggle.run();
             return true;
         }
-        if (action == HGRAM_ACTION_ALBUM_NEXT && isHgramAlbumActive()
-                && hgramAlbumReceivers != null && hgramAlbumReceivers.size() > 1) {
-            advanceHgramAlbum(1);
-            return true;
-        }
-        if (action == HGRAM_ACTION_ALBUM_PREV && isHgramAlbumActive()
-                && hgramAlbumReceivers != null && hgramAlbumReceivers.size() > 1) {
-            advanceHgramAlbum(-1);
-            return true;
+        if (action == HGRAM_ACTION_ALBUM_NEXT || action == HGRAM_ACTION_ALBUM_PREV) {
+            return hgramAlbum != null && isHgramCompactAlbumHead() && !HgramConfig.isAntiPeekActive()
+                    && hgramAlbum.step(action == HGRAM_ACTION_ALBUM_NEXT ? 1 : -1);
         }
         if (delegate != null && delegate.onAccessibilityAction(action, arguments)) {
             return false;
         }
         if (action == AccessibilityNodeInfo.ACTION_CLICK) {
+            if (isHgramStandaloneAlbumGroup()) {
+                return hgramAlbum != null && isHgramCompactAlbumHead() && openHgramAlbumImage(0, 0);
+            }
             int icon = getIconForCurrentState();
             if (icon != MediaActionDrawable.ICON_NONE && icon != MediaActionDrawable.ICON_FILE) {
                 didPressButton(true, false);
@@ -24907,10 +24757,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         HGRAM_ACTION_COLLAPSE, toggleLabel));
             }
         }
-        if (isHgramAlbumActive() && hgramAlbumReceivers != null && hgramAlbumReceivers.size() > 1) {
-            final int count = hgramAlbumReceivers.size();
-            final int current = HgramAlbumState.wrap(hgramAlbumIndex, count);
-            final MessageObject albumMessage = getHgramAlbumMessage();
+        if (hgramAlbum != null && hgramAlbum.getCount() > 1 && !HgramConfig.isAntiPeekActive()) {
+            final int count = hgramAlbum.getCount();
+            final int current = hgramAlbum.getIndex();
+            final MessageObject albumMessage = hgramAlbum.getCurrentMessage();
             final boolean gif = albumMessage != null && albumMessage.isGif();
             final boolean video = albumMessage != null && albumMessage.isVideo();
             final CharSequence description = LocaleController.formatString(
@@ -24922,10 +24772,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             } else {
                 info.setContentDescription(description);
             }
-            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
-                    HGRAM_ACTION_ALBUM_NEXT, LocaleController.getString(R.string.HgramAlbumNext)));
-            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
-                    HGRAM_ACTION_ALBUM_PREV, LocaleController.getString(R.string.HgramAlbumPrevious)));
+            if (current + 1 < count) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                        HGRAM_ACTION_ALBUM_NEXT, LocaleController.getString(R.string.HgramAlbumNext)));
+            }
+            if (current > 0) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                        HGRAM_ACTION_ALBUM_PREV, LocaleController.getString(R.string.HgramAlbumPrevious)));
+            }
         }
     }
 
@@ -25688,10 +25542,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     protected boolean drawPhotoImage(Canvas canvas) {
-        if (isHgramCompactAlbumFooterCell()) {
+        if (isHgramCompactAlbumTail()) {
             return true;
         }
-        if (xyz.nextalone.nagram.hgram.HgramConfig.isAntiPeekActive()) {
+        updateHgramAlbumVisibility();
+        if (HgramConfig.isAntiPeekActive()) {
             hgramCoverPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
             AndroidUtilities.rectTmp.set(photoImage.getImageX(), photoImage.getImageY(), photoImage.getImageX2(), photoImage.getImageY2());
             canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(8), dp(8), hgramCoverPaint);

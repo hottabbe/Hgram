@@ -111,6 +111,10 @@
 -keep class xyz.nextalone.** { *; }
 -keep class tw.nekomimi.** { *; }
 
+# sherpa-onnx looks up Kotlin configuration fields and result constructors by JNI signature.
+# In particular, OfflineRecognizerResult is instantiated only from native code.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+
 # R8 drops pure static-field stores from <clinit>; keep rules cannot match <clinit>
 # (the rule is reported as matching nothing). HgramConfig therefore uses explicit
 # loaded flags instead of relying on -1 static defaults.

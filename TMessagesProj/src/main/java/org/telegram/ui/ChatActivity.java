@@ -1736,7 +1736,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public PhotoViewer.PlaceProviderObject getPlaceForPhoto(MessageObject messageObject, TLRPC.FileLocation fileLocation, int index, boolean needPreview, boolean closing) {
-            return ChatActivity.this.getPlaceForPhoto(messageObject, fileLocation, index, needPreview, false);
+            return ChatActivity.this.getPlaceForPhoto(messageObject, fileLocation, index, needPreview, false, closing);
         }
 
         @Override
@@ -1749,7 +1749,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public PhotoViewer.PlaceProviderObject getPlaceForPhoto(MessageObject messageObject, TLRPC.FileLocation fileLocation, int index, boolean needPreview, boolean closing) {
-            return ChatActivity.this.getPlaceForPhoto(messageObject, fileLocation, index, needPreview, false);
+            return ChatActivity.this.getPlaceForPhoto(messageObject, fileLocation, index, needPreview, false, closing);
         }
 
         @Override
@@ -5104,6 +5104,10 @@ public class ChatActivity extends BaseFragment implements
             private int startedTrackingX;
             private int startedTrackingY;
             private int startedTrackingPointerId;
+            private boolean gestureStartedInAlbum;
+            private float albumDownX;
+            private float albumDownY;
+            private final int albumTouchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
             private long lastTrackingAnimationTime;
             private float trackAnimationProgress;
             private float endTrackingX;
@@ -5249,6 +5253,28 @@ public class ChatActivity extends BaseFragment implements
                 }
                 if (quickShareSelectorOverlay != null && quickShareSelectorOverlay.isActive()) {
                     return false;
+                }
+                int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    albumDownX = e.getX();
+                    albumDownY = e.getY();
+                    View child = findChildViewUnder(albumDownX, albumDownY);
+                    gestureStartedInAlbum = !actionBar.isActionModeShowed() && !isReport()
+                            && child instanceof ChatMessageCell && ((ChatMessageCell) child).isInsideHgramAlbum(
+                                    albumDownX - child.getX(), albumDownY - child.getY());
+                } else if (gestureStartedInAlbum && action == MotionEvent.ACTION_MOVE) {
+                    float dx = Math.abs(e.getX() - albumDownX);
+                    float dy = Math.abs(e.getY() - albumDownY);
+                    // RecyclerView can intercept a diagonal drag on its Y delta alone.
+                    // Let the pager claim horizontal drags before that happens.
+                    if (dx > dy && dx > albumTouchSlop) {
+                        return false;
+                    }
+                    if (dy > albumTouchSlop) {
+                        gestureStartedInAlbum = false;
+                    }
+                } else if (action != MotionEvent.ACTION_MOVE) {
+                    gestureStartedInAlbum = false;
                 }
                 boolean result = super.onInterceptTouchEvent(e);
                 if (actionBar.isActionModeShowed() || isReport()) {
@@ -5527,6 +5553,9 @@ public class ChatActivity extends BaseFragment implements
                     return;
                 }
                 if (e != null && e.getAction() == MotionEvent.ACTION_DOWN && !startedTrackingSlidingView && !maybeStartTrackingSlidingView && slidingView == null && !inPreviewMode) {
+                    if (gestureStartedInAlbum) {
+                        return;
+                    }
                     View view = getPressedChildView();
                     if (view instanceof ChatMessageCell || view instanceof ChatActionCell
                             && ((ChatActionCell) view).canSwipeGramTransferReply(e.getX() - view.getX(), e.getY() - view.getY())) {
@@ -6688,7 +6717,7 @@ public class ChatActivity extends BaseFragment implements
                             }
                         }
 
-                        if (videoPlayerContainer != null && (message.isRoundVideo() || message.isVideo()) && !message.isVoiceTranscriptionOpen() && MediaController.getInstance().isPlayingMessage(message)) {
+                        if (!cell.isHgramStandaloneAlbumGroup() && videoPlayerContainer != null && (message.isRoundVideo() || message.isVideo()) && !message.isVoiceTranscriptionOpen() && MediaController.getInstance().isPlayingMessage(message)) {
                             ImageReceiver imageReceiver = cell.getPhotoImage();
                             float newX = imageReceiver.getImageX() + cell.getX();
                             float newY = cell.getY() + cell.getPaddingTop() + imageReceiver.getImageY() + chatListView.getY() - videoPlayerContainer.getTop();
@@ -17513,7 +17542,7 @@ public class ChatActivity extends BaseFragment implements
             if (view instanceof ChatMessageCell) {
                 ChatMessageCell messageCell = (ChatMessageCell) view;
                 MessageObject messageObject = messageCell.getMessageObject();
-                if (videoPlayerContainer != null && (messageObject.isRoundVideo() || messageObject.isVideo()) && !messageObject.isVoiceTranscriptionOpen() && MediaController.getInstance().isPlayingMessage(messageObject)) {
+                if (!messageCell.isHgramStandaloneAlbumGroup() && videoPlayerContainer != null && (messageObject.isRoundVideo() || messageObject.isVideo()) && !messageObject.isVoiceTranscriptionOpen() && MediaController.getInstance().isPlayingMessage(messageObject)) {
                     ImageReceiver imageReceiver = messageCell.getPhotoImage();
                     videoPlayerContainer.setTranslationX(imageReceiver.getImageX() + messageCell.getX());
                     float translationY = messageCell.getY() + messageCell.getPaddingTop() + imageReceiver.getImageY() + chatListView.getY() - videoPlayerContainer.getTop();
@@ -17802,7 +17831,7 @@ public class ChatActivity extends BaseFragment implements
                 if (!threadMessageVisible && messageStarter != null && (messageObject == messageStarter || isTopic && messageObject != null && messageObject.getId() == messageStarter.getId()) && messageCell.getBottom() > chatListViewPaddingTop) {
                     threadMessageVisible = true;
                 }
-                if (videoPlayerContainer != null && (messageObject.isVideo() || messageObject.isRoundVideo()) && !messageObject.isVoiceTranscriptionOpen() && MediaController.getInstance().isPlayingMessage(messageObject)) {
+                if (!messageCell.isHgramStandaloneAlbumGroup() && videoPlayerContainer != null && (messageObject.isVideo() || messageObject.isRoundVideo()) && !messageObject.isVoiceTranscriptionOpen() && MediaController.getInstance().isPlayingMessage(messageObject)) {
                     ImageReceiver imageReceiver = messageCell.getPhotoImage();
                     if (top + imageReceiver.getImageY2() < 0) {
                         foundTextureViewMessage = false;
@@ -19433,6 +19462,10 @@ public class ChatActivity extends BaseFragment implements
             MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
             boolean isRoundVideo = false;
             boolean isVideo = messageObject != null && messageObject.eventId == 0 && ((isRoundVideo = messageObject.isRoundVideo()) || messageObject.isVideo());
+            if (isVideo && !isRoundVideo && messageObject.getGroupId() != 0) {
+                MessageObject.GroupedMessages group = getGroup(messageObject.getGroupId());
+                isVideo = group == null || !group.hgramCompactAlbum;
+            }
             if (child == videoPlayerContainer) {
                 canvas.save();
                 float transitionOffset = 0;
@@ -21918,7 +21951,7 @@ public class ChatActivity extends BaseFragment implements
         PhotoViewer.getInstance().openPhotoForSelect(photos, 0, 2, false, new PhotoViewer.EmptyPhotoViewerProvider() {
             @Override
             public PhotoViewer.PlaceProviderObject getPlaceForPhoto(MessageObject messageObject, TLRPC.FileLocation fileLocation, int index, boolean needPreview, boolean closing) {
-                return ChatActivity.this.getPlaceForPhoto(object, null, index, needPreview, true);
+                return ChatActivity.this.getPlaceForPhoto(object, null, index, needPreview, true, closing);
             }
 
             @Override
@@ -21971,7 +22004,7 @@ public class ChatActivity extends BaseFragment implements
         }, this);
     }
 
-    private PhotoViewer.PlaceProviderObject getPlaceForPhoto(MessageObject messageObject, TLRPC.FileLocation fileLocation, int index, boolean needPreview, boolean onlyIfVisible) {
+    private PhotoViewer.PlaceProviderObject getPlaceForPhoto(MessageObject messageObject, TLRPC.FileLocation fileLocation, int index, boolean needPreview, boolean onlyIfVisible, boolean closing) {
         int count = chatListView.getChildCount();
 
         for (int a = 0; a < count; a++) {
@@ -21981,7 +22014,17 @@ public class ChatActivity extends BaseFragment implements
                 if (messageObject != null) {
                     ChatMessageCell cell = (ChatMessageCell) view;
                     MessageObject message = cell.getMessageObject();
-                    if (message != null && message.getId() == messageObject.getId()) {
+                    if (cell.isHgramStandaloneAlbumGroup()) {
+                        imageReceiver = cell.getHgramAlbumPlaceImage(messageObject, closing);
+                        if (imageReceiver != null) {
+                            float contentY = view.getY() + view.getPaddingTop();
+                            if (contentY + imageReceiver.getImageY2() < chatListViewPaddingTop - dp(4)
+                                    || contentY + imageReceiver.getImageY() >= chatListView.getHeight()) {
+                                return null;
+                            }
+                        }
+                    } else if (message != null && message.getId() == messageObject.getId()
+                            && message.getDialogId() == messageObject.getDialogId()) {
                         if (message.pollMediaMapping != null && index >= 0 && index < message.pollMediaMapping.size()) {
                             imageReceiver = cell.getPhotoImage(message.pollMediaMapping.get(index));
                         } else {
@@ -44565,8 +44608,15 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void didPressImage(ChatMessageCell cell, float x, float y, boolean fullPreview) {
-            MessageObject albumMessage = cell.getHgramAlbumMessage();
-            final MessageObject message = albumMessage != null ? albumMessage : cell.getMessageObject();
+            didPressImage(cell, cell.getMessageObject(), x, y, fullPreview);
+        }
+
+        @Override
+        public void didPressAlbumImage(ChatMessageCell cell, MessageObject message, float x, float y) {
+            didPressImage(cell, message, x, y, false);
+        }
+
+        private void didPressImage(ChatMessageCell cell, MessageObject message, float x, float y, boolean fullPreview) {
             if (message.type == MessageObject.TYPE_STORY) {
                 if (message.messageOwner.media.storyItem != null && !(message.messageOwner.media.storyItem instanceof TL_stories.TL_storyItemDeleted)) {
                     TL_stories.StoryItem storyItem = message.messageOwner.media.storyItem;

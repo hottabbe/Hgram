@@ -103,7 +103,7 @@ public class HgramAlbumLayoutTest {
         assertNull(HgramAlbumLayout.createIfEligible(
                 false, 4, false, false, false, false, false, 800, 200, false, false, null));
         assertNull(HgramAlbumLayout.createIfEligible(
-                true, 2, false, false, false, false, false, 800, 200, false, false, null));
+                true, 1, false, false, false, false, false, 800, 200, false, false, null));
         assertNull(HgramAlbumLayout.createIfEligible(
                 true, 4, true, false, false, false, false, 800, 200, false, false, null));
         assertNull(HgramAlbumLayout.createIfEligible(
@@ -131,7 +131,7 @@ public class HgramAlbumLayoutTest {
 
     @Test
     public void incomingAvatarRowsStayWithinTheAlbumGrid() {
-        for (int count = 3; count <= 5; count++) {
+        for (int count = 2; count <= 5; count++) {
             final boolean[] avatars = new boolean[count];
             for (int i = 0; i < count; i++) avatars[i] = true;
             final HgramAlbumLayout.Layout layout = HgramAlbumLayout.create(

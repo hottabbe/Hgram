@@ -1,7 +1,7 @@
 package xyz.nextalone.nagram.hgram;
 
 /**
- * Pure geometry for the optional Hgram album stack: one full-width hero over N-1 thumbnails.
+ * Grouped-message geometry for the Hgram pager and its native metadata footer.
  * MessageObject remains responsible for applying the returned slots to its positions.
  */
 public final class HgramAlbumLayout {
@@ -58,7 +58,7 @@ public final class HgramAlbumLayout {
     public static boolean isEligible(boolean enabled, int count, boolean documents,
                                      boolean compact, boolean paidMedia, boolean groupMedia,
                                      boolean nativeSibling) {
-        return enabled && count >= 3 && !documents && !compact && !paidMedia
+        return enabled && count >= 2 && !documents && !compact && !paidMedia
                 && !groupMedia && !nativeSibling;
     }
 
@@ -86,7 +86,7 @@ public final class HgramAlbumLayout {
 
     public static Layout create(int count, int maxSizeWidth, int firstSpanAdditionalSize,
                                 boolean outgoing, boolean reversed, boolean[] avatarsInStorageOrder) {
-        if (count < 3 || maxSizeWidth <= 0
+        if (count < 2 || maxSizeWidth <= 0
                 || avatarsInStorageOrder != null && avatarsInStorageOrder.length != count) {
             return null;
         }
