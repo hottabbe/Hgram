@@ -1416,6 +1416,27 @@ public class MessageObject {
 
         public boolean reversed;
 
+        /**
+         * Single source of truth for the optional Hgram pager. Only visual media
+         * (photo, video, GIF) take part; documents, files and music keep the
+         * native Telegram layout.
+         */
+        public boolean shouldUseCustomAlbum() {
+            if (!HgramConfig.isCompactMediaAlbumsEnabled()) {
+                return false;
+            }
+            final int count = messages.size();
+            if (!HgramAlbumLayout.isEligible(true, count)) {
+                return false;
+            }
+            for (int a = 0; a < count; a++) {
+                if (!HgramParallaxAlbum.supports(messages.get(a))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         public void calculate() {
             compactAlbumLayoutVersion = HgramConfig.getCompactMediaAlbumsVersion();
             hgramCompactAlbum = false;
@@ -1443,23 +1464,15 @@ public class MessageObject {
             boolean forceCalc = false;
             boolean needShare = false;
             boolean isMusic = false;
-            boolean hasCompactMode = false;
-            boolean hasDocuments = false;
-            boolean hasPaidMedia = false;
             hasSibling = false;
 
             hasCaption = false;
             boolean checkCaption = true;
 
             captionAbove = false;
-            boolean useCompactAlbum = HgramConfig.isCompactMediaAlbumsEnabled();
+            final boolean useCompactAlbum = shouldUseCustomAlbum();
             for (int a = (reversed ? count - 1 : 0); (reversed ? a >= 0 : a < count);) {
                 MessageObject messageObject = messages.get(a);
-                useCompactAlbum = useCompactAlbum && HgramParallaxAlbum.supports(messageObject);
-                hasCompactMode |= messageObject.isCompactMode();
-                hasDocuments |= messageObject.isDocument() || messageObject.isMusic();
-                hasPaidMedia |= messageObject.type == TYPE_PAID_MEDIA
-                        || getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaPaidMedia;
                 if (a == (reversed ? count - 1 : 0)) {
                     messageObject.isOutOwnerCached = null;
                     isOut = messageObject.isOutOwner();
@@ -1545,8 +1558,6 @@ public class MessageObject {
                 firstSpanAdditionalSize += 50;
             }
 
-            final boolean nativeSibling = HgramAlbumLayout.isNativeSibling(
-                    count, posArray.get(0).aspectRatio, forceCalc);
             final boolean[] albumAvatars = isOut ? null : new boolean[count];
             if (albumAvatars != null) {
                 for (int i = 0; i < count; i++) {
@@ -1554,8 +1565,7 @@ public class MessageObject {
                 }
             }
             final HgramAlbumLayout.Layout albumLayout = HgramAlbumLayout.createIfEligible(
-                    useCompactAlbum, count, hasDocuments, hasCompactMode,
-                    hasPaidMedia, false, nativeSibling, maxSizeWidth, firstSpanAdditionalSize,
+                    useCompactAlbum, count, maxSizeWidth, firstSpanAdditionalSize,
                     isOut, reversed, albumAvatars);
             if (albumLayout != null) {
                 for (int i = 0; i < count; i++) {

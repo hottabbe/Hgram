@@ -18205,8 +18205,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private boolean isHgramAlbumActive() {
-        return HgramConfig.isCompactMediaAlbumsEnabled() && !isCompactMode() && groupMedia == null
-                && currentMessageObject != null && currentMessageObject.type != MessageObject.TYPE_PAID_MEDIA
+        // GroupedMessages.calculate() is the single decision point: the cached flag
+        // is only set after the pager layout was applied successfully.
+        return HgramConfig.isCompactMediaAlbumsEnabled()
                 && currentMessagesGroup != null && currentMessagesGroup.hgramCompactAlbum;
     }
 

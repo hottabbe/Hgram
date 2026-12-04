@@ -18,8 +18,7 @@ public class HgramAlbumLayoutTest {
     @Test
     public void heroAndRemainingThumbnailsFillTheAlbumWidth() {
         HgramAlbumLayout.Layout layout = HgramAlbumLayout.createIfEligible(
-                true, 4, false, false, false, false, false,
-                800, 200, false, false, new boolean[4]);
+                true, 4, 800, 200, false, false, new boolean[4]);
         assertNotNull(layout);
         assertEquals(2, layout.maxX);
         assertEquals(4, layout.slots.length);
@@ -99,39 +98,26 @@ public class HgramAlbumLayoutTest {
     }
 
     @Test
-    public void disabledSmallDocumentCompactPaidGroupMediaAndSiblingPassThrough() {
+    public void everyVisualAlbumSizeFromTwoToTenIsEligible() {
+        for (int count = 2; count <= 10; count++) {
+            assertTrue(HgramAlbumLayout.isEligible(true, count));
+            assertNotNull(HgramAlbumLayout.createIfEligible(
+                    true, count, 800, 200, false, false, null));
+        }
+        assertFalse(HgramAlbumLayout.isEligible(false, 4));
+        assertFalse(HgramAlbumLayout.isEligible(true, 1));
+        assertFalse(HgramAlbumLayout.isEligible(true, 11));
         assertNull(HgramAlbumLayout.createIfEligible(
-                false, 4, false, false, false, false, false, 800, 200, false, false, null));
+                false, 4, 800, 200, false, false, null));
         assertNull(HgramAlbumLayout.createIfEligible(
-                true, 1, false, false, false, false, false, 800, 200, false, false, null));
+                true, 1, 800, 200, false, false, null));
         assertNull(HgramAlbumLayout.createIfEligible(
-                true, 4, true, false, false, false, false, 800, 200, false, false, null));
-        assertNull(HgramAlbumLayout.createIfEligible(
-                true, 4, false, true, false, false, false, 800, 200, false, false, null));
-        assertNull(HgramAlbumLayout.createIfEligible(
-                true, 4, false, false, true, false, false, 800, 200, false, false, null));
-        assertNull(HgramAlbumLayout.createIfEligible(
-                true, 4, false, false, false, true, false, 800, 200, false, false, null));
-        assertNull(HgramAlbumLayout.createIfEligible(
-                true, 4, false, false, false, false, true, 800, 200, false, false, null));
-        assertFalse(HgramAlbumLayout.isEligible(
-                true, 1, false, false, false, false, false));
-    }
-
-    @Test
-    public void nativeSiblingCandidatesStayOnTheNativeGrid() {
-        assertTrue(HgramAlbumLayout.isNativeSibling(3, 0.7f, false));
-        assertFalse(HgramAlbumLayout.isNativeSibling(3, 0.7f, true));
-        assertFalse(HgramAlbumLayout.isNativeSibling(3, 1f, false));
-        assertTrue(HgramAlbumLayout.isNativeSibling(4, 1f, false));
-        assertTrue(HgramAlbumLayout.isNativeSibling(4, 0.7f, false));
-        assertFalse(HgramAlbumLayout.isNativeSibling(4, 1.3f, false));
-        assertFalse(HgramAlbumLayout.isNativeSibling(2, 0.7f, false));
+                true, 11, 800, 200, false, false, null));
     }
 
     @Test
     public void incomingAvatarRowsStayWithinTheAlbumGrid() {
-        for (int count = 2; count <= 5; count++) {
+        for (int count = 2; count <= 10; count++) {
             final boolean[] avatars = new boolean[count];
             for (int i = 0; i < count; i++) avatars[i] = true;
             final HgramAlbumLayout.Layout layout = HgramAlbumLayout.create(

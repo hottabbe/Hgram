@@ -55,29 +55,15 @@ public final class HgramAlbumLayout {
         }
     }
 
-    public static boolean isEligible(boolean enabled, int count, boolean documents,
-                                     boolean compact, boolean paidMedia, boolean groupMedia,
-                                     boolean nativeSibling) {
-        return enabled && count >= 2 && !documents && !compact && !paidMedia
-                && !groupMedia && !nativeSibling;
-    }
-
-    /** Mirrors the native grid branches whose side-stacked siblings must remain native. */
-    public static boolean isNativeSibling(int count, float firstAspectRatio, boolean forceCalc) {
-        if (forceCalc) {
-            return false;
-        }
-        return count == 3 && firstAspectRatio < 0.8f
-                || count == 4 && !(firstAspectRatio > 1.2f);
+    public static boolean isEligible(boolean enabled, int count) {
+        return enabled && count >= 2 && count <= 10;
     }
 
     /** Returns null for every pass-through case, leaving the native grid untouched. */
-    public static Layout createIfEligible(boolean enabled, int count, boolean documents,
-                                          boolean compact, boolean paidMedia, boolean groupMedia,
-                                          boolean nativeSibling, int maxSizeWidth,
+    public static Layout createIfEligible(boolean enabled, int count, int maxSizeWidth,
                                           int firstSpanAdditionalSize, boolean outgoing,
                                           boolean reversed, boolean[] avatarsInStorageOrder) {
-        if (!isEligible(enabled, count, documents, compact, paidMedia, groupMedia, nativeSibling)) {
+        if (!isEligible(enabled, count)) {
             return null;
         }
         return create(count, maxSizeWidth, firstSpanAdditionalSize, outgoing, reversed,
@@ -86,7 +72,7 @@ public final class HgramAlbumLayout {
 
     public static Layout create(int count, int maxSizeWidth, int firstSpanAdditionalSize,
                                 boolean outgoing, boolean reversed, boolean[] avatarsInStorageOrder) {
-        if (count < 2 || maxSizeWidth <= 0
+        if (!isEligible(true, count) || maxSizeWidth <= 0
                 || avatarsInStorageOrder != null && avatarsInStorageOrder.length != count) {
             return null;
         }
