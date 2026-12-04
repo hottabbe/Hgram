@@ -31,11 +31,11 @@ Hgram adds on-device voice transcription and photo OCR, compact albums, and sepa
 
 | Section | What Hgram adds |
 |---|---|
-| **Chats** | Merge sequences of short messages into an expandable bubble while keeping the originals. Summarize long messages through OpenRouter with your own API key, model, word-count threshold, and system prompt. |
+| **Chats** | Merge sequences of short messages into an expandable bubble while keeping the originals. Summarize long messages in private chats through OpenRouter with your own API key, model, word-count threshold, and system prompt. |
 | **Feed and albums** | Compact parallax albums for photos, videos, and GIFs. Swipe to change items or tap to open the current item in the native media viewer. Collapse similar posts, obvious ads, and clickbait, and set your own keyword list. |
 | **Audio and voice** | Volume leveling in the built-in player. Offline transcription for voice and round video messages using Vosk (Russian and English), sherpa‑onnx (Zipformer RU), or GigaAM v3 (INT8). Models are downloaded separately and audio is processed on-device. |
-| **Photos and files** | Long-press a photo in the viewer to recognize and select text on-device. When sending files, Hgram can remove metadata from JPEG, PNG, and WebP files and assign neutral filenames. For HEIC and video, only the filename changes; metadata is retained. |
-| **Privacy** | Flip the phone face down to hide the interface content. A hidden space with a separate PIN and an option to allow screenshots in chats and channels. |
+| **Photos and files** | Long-press a photo in the viewer to recognize and select Russian or English text on-device. When sending files, Hgram can remove metadata from JPEG, PNG, and WebP files and assign neutral filenames. For HEIC and video, only the filename changes; metadata is retained. |
+| **Privacy** | Flip the phone face down to hide the interface content. Open the hidden space with a decoy PIN that you can set after enabling the main passcode. Screenshots in chats and channels are configurable. |
 | **Network and transfers** | Weak network mode prioritizes text. Set separate upload and download concurrency, and enable faster reconnection when changing networks. |
 | **Notifications and interface** | Choose a notification preview style, silently update repeated notifications from the same sender, limit heavy animations during scrolling, use the display’s maximum refresh rate, and tune haptic feedback per action. |
 
