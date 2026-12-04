@@ -16,6 +16,8 @@ jobs:
   build:
     name: Gradle Build
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
     env:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_NOHASHDIR: "true"
@@ -52,15 +54,42 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME}" >> local.properties
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
-      - name: Release Build
+      - name: Download Sherpa ONNX
         run: |
-          export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
-          export SENTRY_AUTH_TOKEN="${{ secrets.SENTRY_AUTH_TOKEN }}"
-          ./gradlew TMessagesProj:assembleRelease --build-cache --no-configuration-cache
+          aar=TMessagesProj/lib/sherpa-onnx-2.0.1-rknn.aar
+          curl --fail --location --retry 3 \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-2.0.1-rknn.aar \
+            --output "$aar"
+          echo "9725a94b6d605dc072d20462ef0b7dc8ae743e4d16dedffe625eaf5cbc722019  $aar" | sha256sum --check
+      - name: Configure release signing
+        id: signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
+        run: |
+          if [[ -z "$RELEASE_KEYSTORE_BASE64" ]]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          else
+            if [[ -z "$LOCAL_PROPERTIES" ]]; then
+              echo "::error::LOCAL_PROPERTIES is required when RELEASE_KEYSTORE_BASE64 is configured."
+              exit 1
+            fi
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > TMessagesProj/release.keystore
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Release Build
+        env:
+          LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          args=(TMessagesProj:assembleRelease --build-cache --no-configuration-cache)
+          if [[ "$SIGNED" != true ]]; then
+            args+=(-PunsignedHgram)
+          fi
+          ./gradlew "${args[@]}"
 
-          APK=$(find TMessagesProj/build/outputs/apk -name '*arm64-v8a*.apk')
-          APK=$(dirname $APK)
-          echo "APK=$APK" >> $GITHUB_ENV
+          echo "APK=TMessagesProj/build/outputs/apk/release/*.apk" >> "$GITHUB_ENV"
       - name: Upload gradle.properties
         uses: actions/upload-artifact@v7
         with:
@@ -70,9 +99,10 @@ jobs:
         with:
           name: Release
           path: ${{ env.APK }}
+          if-no-files-found: error
   upload:
     name: Upload release
-    if: github.event.inputs.upload != 'y'
+    if: needs.build.outputs.signed == 'true' && github.event.inputs.upload != 'y'
     # The channel-publish action runs a Bot API server built on this system.
     runs-on: ubuntu-24.04
     needs:

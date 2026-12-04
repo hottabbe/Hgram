@@ -262,7 +262,9 @@ android {
             multiDexEnabled true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             matchingFallbacks = ["release", "debug"]
-            signingConfig signingConfigs.release
+            if (!project.hasProperty("unsignedHgram")) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
