@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="200" viewBox="0 0 720 200">
+  <defs>
+    <linearGradient id="background" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#08172b"/>
+      <stop offset="1" stop-color="#0e3c61"/>
+    </linearGradient>
+    <clipPath id="frame">
+      <rect width="720" height="200" rx="26"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="720" height="200" fill="url(#background)"/>
+    <g fill="none" stroke="#52c5ff" stroke-opacity=".22">
+      <circle cx="360" cy="100" r="112"/>
+      <circle cx="360" cy="100" r="154"/>
+      <circle cx="360" cy="100" r="199"/>
+      <circle cx="360" cy="100" r="247"/>
+    </g>
+    <g transform="translate(306 46)">
+      <rect width="108" height="108" rx="24" fill="#ffffff"/>
+      <g transform="translate(57 54) scale(1.22) translate(-54 -54)">
+        <path d="M43 34 29 74M73 34 59 74" fill="none" stroke="#00a8f3" stroke-width="12" stroke-linecap="round"/>
+        <path d="M34 55 68 42 56 70 49 59Z" fill="#00a8f3" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M40 55 64 45 49 59 52 64 51 56Z" fill="#ffffff"/>
+      </g>
+    </g>
+  </g>
+</svg>

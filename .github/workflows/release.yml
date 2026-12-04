@@ -171,6 +171,7 @@ jobs:
       # The in-app updater reads the APKs and their JSON from the metadata
       # channel, whatever is posted to the channels below.
       - name: Update metadata
+        if: steps.post.outputs.chat != ''
         env:
           HELPER_BOT_TOKEN: ${{ secrets.HELPER_BOT_TOKEN }}
         run: |
