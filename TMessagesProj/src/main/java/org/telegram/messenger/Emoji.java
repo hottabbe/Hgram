@@ -69,6 +69,9 @@ public class Emoji {
     };
     private static Bitmap[][] emojiBmp = new Bitmap[8][];
     private static boolean[][] loadingEmoji = new boolean[8][];
+    // Last draw/request time per emoji, used to evict the least recently used bitmap first.
+    private static final int[][] emojiLastUsed = new int[8][];
+    private static int emojiUseTick;
 
     public final static HashMap<String, Integer> emojiUseHistory = new HashMap<>();
     public final static ArrayList<String> recentEmoji = new ArrayList<>();
@@ -106,7 +109,9 @@ public class Emoji {
         for (int a = 0; a < emojiBmp.length; a++) {
             emojiBmp[a] = new Bitmap[emojiCounts[a]];
             loadingEmoji[a] = new boolean[emojiCounts[a]];
+            emojiLastUsed[a] = new int[emojiCounts[a]];
         }
+        emojiUseTick = 0;
         memoryUsage = 0;
         for (int j = 0; j < EmojiData.data.length; j++) {
             for (int i = 0; i < EmojiData.data[j].length; i++) {
@@ -121,6 +126,7 @@ public class Emoji {
         for (int a = 0; a < emojiBmp.length; a++) {
             emojiBmp[a] = new Bitmap[emojiCounts[a]];
             loadingEmoji[a] = new boolean[emojiCounts[a]];
+            emojiLastUsed[a] = new int[emojiCounts[a]];
         }
 
         for (int j = 0; j < EmojiData.data.length; j++) {
@@ -144,29 +150,52 @@ public class Emoji {
     private static volatile int memoryUsage;
     private static final int MAX_EMOJI_MEMORY = 6 * 1024 * 1024;
 
+    private static void markEmojiUsed(byte page, short page2) {
+        final int[][] lastUsed = emojiLastUsed;
+        if (lastUsed == null || page < 0 || page >= lastUsed.length) {
+            return;
+        }
+        final int[] row = lastUsed[page];
+        if (row == null || page2 < 0 || page2 >= row.length) {
+            return;
+        }
+        row[page2] = ++emojiUseTick;
+    }
+
     private static void trimEmojiMemory(byte skipPage, short skipPage2) {
         synchronized (Emoji.class) {
-            if (memoryUsage <= MAX_EMOJI_MEMORY) {
-                return;
-            }
-            for (int a = 0; a < emojiBmp.length; a++) {
-                Bitmap[] page = emojiBmp[a];
-                if (page == null) {
-                    continue;
-                }
-                for (int i = 0; i < page.length; i++) {
-                    if (a == skipPage && i == skipPage2) {
+            // Evict the least recently drawn emoji first. Evicting in array order made the
+            // cache thrash once the working set (a category or a long dialog list) was bigger
+            // than MAX_EMOJI_MEMORY: every reload dropped another visible emoji and the
+            // emojiLoaded invalidation started the same cycle again, so emojis flickered.
+            while (memoryUsage > MAX_EMOJI_MEMORY) {
+                int oldestPage = -1;
+                int oldestIndex = -1;
+                int oldestAge = Integer.MIN_VALUE;
+                final int now = emojiUseTick;
+                for (int a = 0; a < emojiBmp.length; a++) {
+                    Bitmap[] page = emojiBmp[a];
+                    if (page == null || emojiLastUsed[a] == null) {
                         continue;
                     }
-                    Bitmap bitmap = page[i];
-                    if (bitmap != null) {
-                        memoryUsage -= bitmap.getByteCount();
-                        page[i] = null;
-                        if (memoryUsage <= MAX_EMOJI_MEMORY) {
-                            return;
+                    for (int i = 0; i < page.length; i++) {
+                        if (page[i] == null || (a == skipPage && i == skipPage2)) {
+                            continue;
+                        }
+                        final int age = now - emojiLastUsed[a][i];
+                        if (age > oldestAge) {
+                            oldestAge = age;
+                            oldestPage = a;
+                            oldestIndex = i;
                         }
                     }
                 }
+                if (oldestPage < 0) {
+                    return;
+                }
+                Bitmap bitmap = emojiBmp[oldestPage][oldestIndex];
+                memoryUsage -= bitmap.getByteCount();
+                emojiBmp[oldestPage][oldestIndex] = null;
             }
         }
     }
@@ -193,38 +222,46 @@ public class Emoji {
             }
             loadingEmoji[page][page2] = true;
             Utilities.globalQueue.postRunnable(() -> {
-                Bitmap bitmap;
-                if (NekoConfig.useSystemEmoji.Bool() || isSelectedEmojiPack) {
-                    int emojiSize = 66;
-                    bitmap = Bitmap.createBitmap(emojiSize, emojiSize, Bitmap.Config.ARGB_8888);
-                    Canvas canvas = new Canvas(bitmap);
-                    EmojiHelper.drawEmojiFont(
-                            canvas,
-                            0,
-                            0,
-                            EmojiHelper.getInstance().getCurrentTypeface(),
-                            fixEmoji(EmojiData.data[page][page2]),
-                            emojiSize
-                    );
-                } else {
-                    bitmap = null;
-                    try {
-                        final EmojiPack emojiPack = EmojiPack.getInstance();
-                        bitmap = emojiPack.getEmoji(page, page2);
-                    } catch (Exception e) {
-                        FileLog.e(e);
+                try {
+                    Bitmap bitmap;
+                    if (NekoConfig.useSystemEmoji.Bool() || isSelectedEmojiPack) {
+                        int emojiSize = 66;
+                        bitmap = Bitmap.createBitmap(emojiSize, emojiSize, Bitmap.Config.ARGB_8888);
+                        Canvas canvas = new Canvas(bitmap);
+                        EmojiHelper.drawEmojiFont(
+                                canvas,
+                                0,
+                                0,
+                                EmojiHelper.getInstance().getCurrentTypeface(),
+                                fixEmoji(EmojiData.data[page][page2]),
+                                emojiSize
+                        );
+                    } else {
+                        bitmap = null;
+                        try {
+                            final EmojiPack emojiPack = EmojiPack.getInstance();
+                            bitmap = emojiPack.getEmoji(page, page2);
+                        } catch (Exception e) {
+                            FileLog.e(e);
+                        }
                     }
-                }
-                if (bitmap != null) {
-                    synchronized (Emoji.class) {
-                    emojiBmp[page][page2] = bitmap;
-                        memoryUsage += bitmap.getByteCount();
+                    if (bitmap != null) {
+                        synchronized (Emoji.class) {
+                            emojiBmp[page][page2] = bitmap;
+                            memoryUsage += bitmap.getByteCount();
+                            markEmojiUsed(page, page2);
+                        }
+                        trimEmojiMemory(page, page2);
+                        AndroidUtilities.cancelRunOnUIThread(invalidateUiRunnable);
+                        AndroidUtilities.runOnUIThread(invalidateUiRunnable);
                     }
-                    trimEmojiMemory(page, page2);
-                    AndroidUtilities.cancelRunOnUIThread(invalidateUiRunnable);
-                    AndroidUtilities.runOnUIThread(invalidateUiRunnable);
+                } catch (Throwable t) {
+                    // A failed decode must not leave the slot stuck in "loading", otherwise the
+                    // emoji would stay blank until the whole cache is reloaded.
+                    FileLog.e(t);
+                } finally {
+                    loadingEmoji[page][page2] = false;
                 }
-                loadingEmoji[page][page2] = false;
             });
         }
     }
@@ -464,7 +501,11 @@ public class Emoji {
 
         @Override
         public boolean isLoaded() {
-            return emojiBmp[info.page][info.page2] != null;
+            if (emojiBmp[info.page][info.page2] != null) {
+                markEmojiUsed(info.page, info.page2);
+                return true;
+            }
+            return false;
         }
 
         @Override
