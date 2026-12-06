@@ -34,7 +34,7 @@ idea {
 }
 
 def verName = APP_VERSION_NAME
-def verCode = 1317
+def verCode = 1318
 // R8 is enabled for release by default; pass -PnoHgramR8 for an unminified diagnostic build.
 def hgramR8 = !project.hasProperty("noHgramR8")
 // Diagnostic only: makes the R8 release debuggable so Tester can attach jdb/run-as and dump threads.

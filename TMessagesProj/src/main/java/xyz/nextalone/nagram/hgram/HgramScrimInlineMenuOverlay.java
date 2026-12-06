@@ -147,6 +147,11 @@ public final class HgramScrimInlineMenuOverlay extends FrameLayout {
             return;
         }
         dismissed = true;
+        // The expanded reaction picker is a separate window; removing the overlay alone would
+        // leave it floating after the menu itself is closed.
+        if (reactionsLayout != null) {
+            reactionsLayout.dismissParent(animated);
+        }
         if (animated && container != null) {
             container.animate().alpha(0f).translationY(-AndroidUtilities.dp(8))
                     .setDuration(160)

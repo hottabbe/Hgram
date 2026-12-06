@@ -11970,7 +11970,11 @@ public class ChatActivity extends BaseFragment implements
             }
             final int oldHeight = oldBottom - oldTop;
             final int newHeight = bottom - top;
-            if (oldHeight > 0 && Math.abs(newHeight - oldHeight) > dp(60)) {
+            // Shrinking means an IME or rotation is about to cover the bubble; the menu has to
+            // go. Growth is the IME leaving after a tap opened this menu, so it must not close it.
+            final boolean shrunk = oldHeight - newHeight > dp(60);
+            final boolean widthChanged = oldRight - oldLeft != right - left;
+            if (oldHeight > 0 && (shrunk || widthChanged)) {
                 // IME/rotation changes the visible chat area: close instead of leaving the
                 // anchored bubble under the menu or the keyboard.
                 closeMenu();
@@ -33024,6 +33028,11 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void openShortTapMessageMenu(View v, float x, float y) {
+        // A tap on a message opens the context menu; like in the stock client the IME must
+        // be gone by then, so the menu is not left floating above the keyboard.
+        if (chatActivityEnterView != null && chatActivityEnterView.isKeyboardVisible()) {
+            chatActivityEnterView.closeKeyboard();
+        }
         createMenuBelowMessage = true;
         try {
             createMenu(v, true, false, x, y, false);
