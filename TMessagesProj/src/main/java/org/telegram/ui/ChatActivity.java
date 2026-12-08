@@ -6482,10 +6482,10 @@ public class ChatActivity extends BaseFragment implements
                         float r = (group.transitionParams.right + x + group.transitionParams.offsetRight);
                         float b = (group.transitionParams.bottom + group.transitionParams.offsetBottom);
 
-                        if (!group.transitionParams.backgroundChangeBounds) {
-                            t += group.transitionParams.cell.getTranslationY();
-                            b += group.transitionParams.cell.getTranslationY();
-                        }
+                        float backgroundOffsetY = group.transitionParams.backgroundChangeBounds
+                                ? 0 : group.transitionParams.cell.getTranslationY();
+                        t += backgroundOffsetY;
+                        b += backgroundOffsetY;
 
                         /*
                         if (t < chatListViewPaddingTop - chatListViewPaddingVisibleOffset - dp(20)) {
@@ -6512,7 +6512,7 @@ public class ChatActivity extends BaseFragment implements
                             }
                         }
                         if (group.transitionParams.cell.isHgramStandaloneAlbumGroup()) {
-                            group.transitionParams.cell.drawHgramAlbumMetadataBackground(canvas, l, r, b, group.transitionParams.pinnedBotton, selected);
+                            group.transitionParams.cell.drawHgramAlbumMetadataBackground(canvas, l, r, b, backgroundOffsetY, group.transitionParams.pinnedBotton, selected);
                         } else {
                             group.transitionParams.cell.drawBackground(canvas, (int) l, (int) t, (int) r, (int) b, group.transitionParams.pinnedTop, group.transitionParams.pinnedBotton, selected, 0);
                         }
@@ -19753,13 +19753,12 @@ public class ChatActivity extends BaseFragment implements
                             float r = (scrimGroup.transitionParams.right + x + scrimGroup.transitionParams.offsetRight);
                             float b = (scrimGroup.transitionParams.bottom + scrimGroup.transitionParams.offsetBottom);
 
+                            float backgroundOffsetY = getScrimViewTranslationY();
                             if (!scrimGroup.transitionParams.backgroundChangeBounds) {
-                                t += scrimGroup.transitionParams.cell.getTranslationY() + getScrimViewTranslationY();
-                                b += scrimGroup.transitionParams.cell.getTranslationY() + getScrimViewTranslationY();
-                            } else {
-                                t += getScrimViewTranslationY();
-                                b += getScrimViewTranslationY();
+                                backgroundOffsetY += scrimGroup.transitionParams.cell.getTranslationY();
                             }
+                            t += backgroundOffsetY;
+                            b += backgroundOffsetY;
 
                             if (t < chatListViewPaddingTop - chatListViewPaddingVisibleOffset - AndroidUtilities.dp(20)) {
                                 t = chatListViewPaddingTop - chatListViewPaddingVisibleOffset - AndroidUtilities.dp(20);
@@ -19789,7 +19788,7 @@ public class ChatActivity extends BaseFragment implements
                             canvas.clipRect(0, listTop + (mentionContainer != null ? mentionContainer.clipTop() : 0), getMeasuredWidth(), viewClipBottom2);
                             canvas.translate(0, chatListView.getY());
                             if (scrimGroup.transitionParams.cell.isHgramStandaloneAlbumGroup()) {
-                                scrimGroup.transitionParams.cell.drawHgramAlbumMetadataBackground(canvas, l, r, b, scrimGroup.transitionParams.pinnedBotton, selected);
+                                scrimGroup.transitionParams.cell.drawHgramAlbumMetadataBackground(canvas, l, r, b, backgroundOffsetY, scrimGroup.transitionParams.pinnedBotton, selected);
                             } else {
                                 scrimGroup.transitionParams.cell.drawBackground(canvas, (int) l, (int) t, (int) r, (int) b, scrimGroup.transitionParams.pinnedTop, scrimGroup.transitionParams.pinnedBotton, selected, 0);
                             }

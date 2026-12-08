@@ -141,6 +141,7 @@ public class ConnectionsManager extends BaseController {
     public final static int DEFAULT_DATACENTER_ID = Integer.MAX_VALUE;
 
     private long lastPauseTime = System.currentTimeMillis();
+    private long pauseStartedElapsed = SystemClock.elapsedRealtime();
     private boolean appPaused = true;
     private boolean isUpdating;
     private int connectionState;
@@ -775,12 +776,16 @@ public class ConnectionsManager extends BaseController {
     }
 
     public void checkConnection() {
+        checkConnection(ApplicationLoader.isNetworkOnline(), false);
+    }
+
+    public void checkConnection(boolean online, boolean reconnect) {
         byte selectedStrategy = getIpStrategy();
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("selected ip strategy " + selectedStrategy);
         }
         native_setIpStrategy(currentAccount, selectedStrategy);
-        native_setNetworkAvailable(currentAccount, ApplicationLoader.isNetworkOnline(), ApplicationLoader.getCurrentNetworkType(), ApplicationLoader.isConnectionSlow());
+        native_setNetworkAvailable(currentAccount, online, ApplicationLoader.getCurrentNetworkType(), ApplicationLoader.isConnectionSlow(), reconnect);
     }
 
     public void setPushConnectionEnabled(boolean value) {
@@ -937,6 +942,7 @@ public class ConnectionsManager extends BaseController {
         if (appResumeCount == 0) {
             if (lastPauseTime == 0) {
                 lastPauseTime = System.currentTimeMillis();
+                pauseStartedElapsed = SystemClock.elapsedRealtime();
             }
             native_pauseNetwork(currentAccount);
         } else {
@@ -948,6 +954,10 @@ public class ConnectionsManager extends BaseController {
             }
             if (lastPauseTime != 0 && System.currentTimeMillis() - lastPauseTime > 5000) {
                 getContactsController().checkContacts();
+            }
+            if (!byScreenState) {
+                boolean longPause = lastPauseTime != 0 && SystemClock.elapsedRealtime() - pauseStartedElapsed >= 60_000;
+                ApplicationLoader.refreshNetworkState(this, longPause);
             }
             lastPauseTime = 0;
             native_resumeNetwork(currentAccount, false);
@@ -1193,7 +1203,7 @@ public class ConnectionsManager extends BaseController {
 
     public static native void native_updateDcSettings(int currentAccount);
     public static native void native_moveDatacenter(int currentAccount, int datacenterId);
-    public static native void native_setNetworkAvailable(int currentAccount, boolean value, int networkType, boolean slow);
+    public static native void native_setNetworkAvailable(int currentAccount, boolean value, int networkType, boolean slow, boolean reconnect);
 
     public static native void native_resumeNetwork(int currentAccount, boolean partial);
 

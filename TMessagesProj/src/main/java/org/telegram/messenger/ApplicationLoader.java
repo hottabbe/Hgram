@@ -22,6 +22,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.res.Configuration;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
@@ -30,6 +31,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 import android.view.ViewGroup;
@@ -54,6 +56,7 @@ import org.telegram.ui.LauncherIconController;
 
 import java.io.File;
 import java.util.Locale;
+import java.util.Objects;
 
 import java.util.LinkedList;
 
@@ -79,7 +82,15 @@ public class ApplicationLoader extends Application {
 
     private static ConnectivityManager connectivityManager;
     private static volatile boolean applicationInited = false;
-    private static volatile  ConnectivityManager.NetworkCallback networkCallback;
+    private static Network lastDefaultNetwork;
+    private static LinkProperties lastDefaultLinks;
+    private static int lastDefaultTransports;
+    private static int lastDataSubscription = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    private static boolean lastDefaultOnline;
+    private static boolean lastDefaultSlow;
+    private static boolean defaultNetworkObserved;
+    private static boolean networkRefreshScheduled;
+    private static final Runnable refreshDefaultNetwork = () -> refreshNetworkState(null, false);
     private static long lastNetworkCheckTypeTime;
     private static int lastKnownNetworkType = -1;
 
@@ -230,28 +241,40 @@ public class ApplicationLoader extends Application {
             BroadcastReceiver networkStateReceiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    try {
-                        currentNetworkInfo = connectivityManager.getActiveNetworkInfo();
-                    } catch (Throwable ignore) {
-
-                    }
-
-                    boolean isSlow = isConnectionSlow();
-                    for (int a : SharedConfig.activeAccounts) {
-                        ConnectionsManager.getInstance(a).checkConnection();
-                        FileLoader.getInstance(a).onNetworkChanged(isSlow);
-                    }
-
-                    if (SharedConfig.loginingAccount != -1) {
-                        ConnectionsManager.getInstance(SharedConfig.loginingAccount).checkConnection();
-                        FileLoader.getInstance(SharedConfig.loginingAccount).onNetworkChanged(isSlow);
-                    }
+                    scheduleNetworkRefresh();
                 }
             };
             IntentFilter filter = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
             ApplicationLoader.applicationContext.registerReceiver(networkStateReceiver, filter);
         } catch (Exception e) {
             e.printStackTrace();
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && connectivityManager != null) {
+            try {
+                connectivityManager.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onAvailable(@NonNull Network network) {
+                        scheduleNetworkRefresh();
+                    }
+
+                    @Override
+                    public void onLost(@NonNull Network network) {
+                        scheduleNetworkRefresh();
+                    }
+
+                    @Override
+                    public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities capabilities) {
+                        scheduleNetworkRefresh();
+                    }
+
+                    @Override
+                    public void onLinkPropertiesChanged(@NonNull Network network, @NonNull LinkProperties properties) {
+                        scheduleNetworkRefresh();
+                    }
+                });
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
         }
 
         try {
@@ -598,26 +621,87 @@ public class ApplicationLoader extends Application {
                     connectivityManager = (ConnectivityManager) ApplicationLoader.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE);
                 }
                 currentNetworkInfo = connectivityManager.getActiveNetworkInfo();
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    if (networkCallback == null) {
-                        networkCallback = new ConnectivityManager.NetworkCallback() {
-                            @Override
-                            public void onAvailable(@NonNull Network network) {
-                                lastKnownNetworkType = -1;
-                            }
-
-                            @Override
-                            public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities networkCapabilities) {
-                                lastKnownNetworkType = -1;
-                            }
-                        };
-                        connectivityManager.registerDefaultNetworkCallback(networkCallback);
-                    }
-                }
             } catch (Throwable ignore) {
 
             }
         }
+    }
+
+    private static void scheduleNetworkRefresh() {
+        AndroidUtilities.runOnUIThread(() -> {
+            // Read the current default after the handoff, rather than treating onLost(old) as offline.
+            if (!networkRefreshScheduled) {
+                networkRefreshScheduled = true;
+                AndroidUtilities.runOnUIThread(refreshDefaultNetwork, 250);
+            }
+        });
+    }
+
+    public static void refreshNetworkState(ConnectionsManager resumingAccount, boolean longPause) {
+        AndroidUtilities.cancelRunOnUIThread(refreshDefaultNetwork);
+        networkRefreshScheduled = false;
+        ensureCurrentNetworkGet(true);
+        lastKnownNetworkType = -1;
+        if (connectivityManager == null) {
+            return;
+        }
+        Network network = connectivityManager.getActiveNetwork();
+        NetworkCapabilities capabilities = network == null ? null : connectivityManager.getNetworkCapabilities(network);
+        LinkProperties links = network == null ? null : connectivityManager.getLinkProperties(network);
+        boolean online = hasDefaultInternet(network, capabilities);
+        int transports = 0;
+        int dataSubscription = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+        if (capabilities != null) {
+            transports = (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? 1 : 0)
+                    | (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? 2 : 0)
+                    | (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? 4 : 0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (transports & 5) != 0) {
+                dataSubscription = SubscriptionManager.getActiveDataSubscriptionId();
+            }
+        }
+        boolean routeChanged = defaultNetworkObserved && (!Objects.equals(lastDefaultNetwork, network)
+                || transports != lastDefaultTransports || dataSubscription != lastDataSubscription
+                || (lastDefaultLinks != null && links != null
+                && (!Objects.equals(lastDefaultLinks.getInterfaceName(), links.getInterfaceName())
+                    || !lastDefaultLinks.getLinkAddresses().equals(links.getLinkAddresses())
+                    || !lastDefaultLinks.getRoutes().equals(links.getRoutes()))));
+        boolean slow = isConnectionSlow();
+        boolean changed = !defaultNetworkObserved || routeChanged || online != lastDefaultOnline || slow != lastDefaultSlow;
+        defaultNetworkObserved = true;
+        lastDefaultNetwork = network;
+        lastDefaultLinks = links;
+        lastDefaultTransports = transports;
+        lastDataSubscription = dataSubscription;
+        lastDefaultOnline = online;
+        lastDefaultSlow = slow;
+
+        if (resumingAccount != null) {
+            resumingAccount.checkConnection(online, routeChanged || longPause);
+        }
+        if (changed) {
+            for (int account : SharedConfig.activeAccounts) {
+                notifyAccountNetworkChanged(account, resumingAccount, online, routeChanged, slow);
+            }
+            int loginAccount = SharedConfig.loginingAccount;
+            if (loginAccount != -1 && !SharedConfig.activeAccounts.contains(loginAccount)) {
+                notifyAccountNetworkChanged(loginAccount, resumingAccount, online, routeChanged, slow);
+            }
+        }
+    }
+
+    private static void notifyAccountNetworkChanged(int account, ConnectionsManager resumingAccount,
+                                                    boolean online, boolean routeChanged, boolean slow) {
+        ConnectionsManager manager = ConnectionsManager.getInstance(account);
+        if (manager != resumingAccount) {
+            manager.checkConnection(online, routeChanged);
+        }
+        FileLoader.getInstance(account).onNetworkChanged(slow);
+    }
+
+    private static boolean hasDefaultInternet(Network network, NetworkCapabilities capabilities) {
+        // VALIDATED is deliberately not required: VPNs and filtered networks can still reach Telegram.
+        return network != null && (capabilities == null
+                || capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET));
     }
 
     public static boolean isRoaming() {
@@ -749,26 +833,12 @@ public class ApplicationLoader extends Application {
     public static boolean isNetworkOnlineRealtime() {
         try {
             ConnectivityManager connectivityManager = (ConnectivityManager) ApplicationLoader.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE);
-            NetworkInfo netInfo = connectivityManager.getActiveNetworkInfo();
-            if (netInfo != null && (netInfo.isConnectedOrConnecting() || netInfo.isAvailable())) {
-                return true;
-            }
-
-            netInfo = connectivityManager.getNetworkInfo(ConnectivityManager.TYPE_MOBILE);
-
-            if (netInfo != null && netInfo.isConnectedOrConnecting()) {
-                return true;
-            } else {
-                netInfo = connectivityManager.getNetworkInfo(ConnectivityManager.TYPE_WIFI);
-                if (netInfo != null && netInfo.isConnectedOrConnecting()) {
-                    return true;
-                }
-            }
+            Network network = connectivityManager.getActiveNetwork();
+            return hasDefaultInternet(network, network == null ? null : connectivityManager.getNetworkCapabilities(network));
         } catch (Exception e) {
             FileLog.e(e);
             return true;
         }
-        return false;
     }
 
     public static boolean isNetworkOnline() {

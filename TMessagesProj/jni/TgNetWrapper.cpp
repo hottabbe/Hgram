@@ -289,8 +289,8 @@ void setIpStrategy(JNIEnv *env, jclass c, jint instanceNum, jbyte value) {
 }
 
 void setNetworkAvailable(JNIEnv *env, jclass c, jint instanceNum, jboolean value, jint networkType,
-                         jboolean slow) {
-    ConnectionsManager::getInstance(instanceNum).setNetworkAvailable(value, networkType, slow);
+                        jboolean slow, jboolean reconnect) {
+    ConnectionsManager::getInstance(instanceNum).setNetworkAvailable(value, networkType, slow, reconnect);
 }
 
 void setPushConnectionEnabled(JNIEnv *env, jclass c, jint instanceNum, jboolean value) {
@@ -646,7 +646,7 @@ static JNINativeMethod ConnectionsManagerMethods[] = {
         {"native_updateDcSettings", "(I)V", (void *) updateDcSettings},
         {"native_moveDatacenter", "(II)V", (void *) moveDatacenter},
         {"native_setIpStrategy", "(IB)V", (void *) setIpStrategy},
-        {"native_setNetworkAvailable", "(IZIZ)V", (void *) setNetworkAvailable},
+        {"native_setNetworkAvailable", "(IZIZZ)V", (void *) setNetworkAvailable},
         {"native_setPushConnectionEnabled", "(IZ)V", (void *) setPushConnectionEnabled},
         {"native_setJava", "(Z)V", (void *) setJava},
         {"native_setJava",                  "(I)V",                                                                                                                                                                                             (void *) setJava1},

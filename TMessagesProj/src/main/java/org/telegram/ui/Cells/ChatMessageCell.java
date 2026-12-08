@@ -18359,9 +18359,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return result;
     }
 
-    public void drawHgramAlbumMetadataBackground(Canvas canvas, float left, float right, float bottom, boolean pinnedBottom, boolean selected) {
-        if (right <= left) return;
-        float top = getHgramAlbumFooterTop();
+    public void drawHgramAlbumMetadataBackground(Canvas canvas, float left, float right, float bottom,
+                                                 float backgroundOffsetY, boolean pinnedBottom, boolean selected) {
+        float top = getHgramAlbumFooterTop() + backgroundOffsetY;
+        if (right <= left || bottom <= top) return;
         drawBackground(canvas, (int) left, (int) top, (int) right, (int) bottom,
                 false, pinnedBottom, selected, 0);
     }

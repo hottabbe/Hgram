@@ -3914,18 +3914,34 @@ void ConnectionsManager::pauseNetwork() {
     saveConfig();
 }
 
-void ConnectionsManager::setNetworkAvailable(bool value, int32_t type, bool slow) {
-    scheduleTask([&, value, type, slow] {
+void ConnectionsManager::setNetworkAvailable(bool value, int32_t type, bool slow, bool reconnect) {
+    scheduleTask([&, value, type, slow, reconnect] {
+        const bool availabilityChanged = networkAvailable != value;
         networkAvailable = value;
         currentNetworkType = type;
         networkSlow = slow;
+        if (!availabilityChanged && (value ? !reconnect : connectionState == ConnectionStateWaitingForNetwork)) {
+            return;
+        }
+
         if (!networkAvailable) {
             connectionState = ConnectionStateWaitingForNetwork;
         } else {
+            connectionState = proxyAddress.empty() ? ConnectionStateConnecting : ConnectionStateConnectingViaProxy;
+        }
+        for (auto & datacenter : datacenters) {
+            datacenter.second->suspendConnections(true);
+        }
+        if (networkAvailable) {
+            // Let the regular network loop initiate the generic connection on the next tick.
+            lastPingTime = 0;
+        }
+        if (networkAvailable && !networkPaused && lastPauseTime == 0) {
             for (auto & datacenter : datacenters) {
                 if (datacenter.second->isHandshaking(false)) {
                     datacenter.second->createGenericConnection()->connect();
-                } else if (datacenter.second->isHandshaking(true)) {
+                }
+                if (datacenter.second->isHandshaking(true)) {
                     datacenter.second->createGenericMediaConnection()->connect();
                 }
             }
