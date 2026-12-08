@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
+import android.graphics.Paint;
 
 import androidx.exifinterface.media.ExifInterface;
 
@@ -620,7 +621,7 @@ public final class HgramOcrEngine {
             if (!isTokenUsable(token)) {
                 return Result.failed(true);
             }
-            return Result.ok(text, layout);
+            return resultWithLayout(text, layout);
         } catch (Throwable ignored) {
             return Result.failed(!isTokenUsable(token));
         } finally {
@@ -664,7 +665,7 @@ public final class HgramOcrEngine {
             if (!legacyRunning(requestId)) {
                 return Result.failed(true);
             }
-            return Result.ok(text, layout);
+            return resultWithLayout(text, layout);
         } catch (Throwable ignored) {
             return Result.failed(!legacyRunning(requestId));
         } finally {
@@ -673,6 +674,16 @@ public final class HgramOcrEngine {
                 scaled.recycle();
             }
         }
+    }
+
+    private static Result resultWithLayout(String text, HgramOcrLayout layout) {
+        if (layout == null || !layout.adjustedText) return Result.ok(text, layout);
+        final List<String> cleaned = new ArrayList<>(layout.lines.size());
+        for (HgramOcrLayout.Line line : layout.lines) {
+            cleaned.add(line.text);
+        }
+        final String filtered = HgramOcrText.joinLines(cleaned);
+        return filtered.isEmpty() ? Result.empty() : Result.ok(filtered, layout);
     }
 
     /** Box collection is optional and must never fail an otherwise successful recognition. */
@@ -986,6 +997,7 @@ public final class HgramOcrEngine {
 
     private static final class TessApi implements BoxApi {
         private final TessBaseAPI api = new TessBaseAPI();
+        private final Paint advancePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int imageWidth;
         private int imageHeight;
 
@@ -1021,25 +1033,34 @@ public final class HgramOcrEngine {
             }
             final List<HgramOcrLayout.PixelLine> pixelLines = new ArrayList<>();
             int wordsSeen = 0;
+            int paragraph = -1;
             HgramOcrLayout.PixelLine current = null;
             try {
                 iterator.begin();
                 do {
                     final int[] wordBox = iterator.getBoundingBox(PageIteratorLevel.RIL_WORD);
                     final String wordText = iterator.getUTF8Text(PageIteratorLevel.RIL_WORD);
+                    final boolean lastWord = iterator.isAtFinalElement(PageIteratorLevel.RIL_TEXTLINE,
+                            PageIteratorLevel.RIL_WORD);
                     if (current == null) {
+                        if (paragraph < 0 || iterator.isAtBeginningOf(PageIteratorLevel.RIL_PARA)) {
+                            paragraph++;
+                        }
                         current = new HgramOcrLayout.PixelLine(
                                 iterator.getBoundingBox(PageIteratorLevel.RIL_TEXTLINE),
-                                iterator.getUTF8Text(PageIteratorLevel.RIL_TEXTLINE));
+                                iterator.getUTF8Text(PageIteratorLevel.RIL_TEXTLINE), paragraph);
                     }
                     if (wordsSeen < HgramOcrLayout.MAX_WORDS
                             && wordBox != null && wordText != null
                             && !wordText.trim().isEmpty()) {
-                        current.words.add(new HgramOcrLayout.PixelWord(wordBox, wordText));
+                        final float confidence = iterator.confidence(PageIteratorLevel.RIL_WORD);
+                        final List<HgramOcrLayout.PixelSymbol> symbols = readWordSymbols(iterator,
+                                wordText.length());
+                        current.words.add(new HgramOcrLayout.PixelWord(wordBox, wordText, confidence,
+                                measureAdvances(wordText), symbols));
                         wordsSeen++;
                     }
-                    if (iterator.isAtFinalElement(PageIteratorLevel.RIL_TEXTLINE,
-                            PageIteratorLevel.RIL_WORD)) {
+                    if (lastWord) {
                         if (hasContent(current)) {
                             pixelLines.add(current);
                         }
@@ -1063,6 +1084,31 @@ public final class HgramOcrEngine {
                 } catch (Throwable ignored) {
                 }
             }
+        }
+
+        private static List<HgramOcrLayout.PixelSymbol> readWordSymbols(ResultIterator iterator,
+                int wordLength) {
+            final int symbol = PageIteratorLevel.RIL_SYMBOL;
+            final List<HgramOcrLayout.PixelSymbol> symbols = new ArrayList<>();
+            for (int i = 0; i < wordLength; i++) {
+                final String text = iterator.getUTF8Text(symbol);
+                if (text == null || text.isEmpty()) break;
+                symbols.add(new HgramOcrLayout.PixelSymbol(iterator.getBoundingBox(symbol), text));
+                if (iterator.isAtFinalElement(PageIteratorLevel.RIL_WORD, symbol)
+                        || i + 1 == wordLength || !iterator.next(symbol)) {
+                    break;
+                }
+            }
+            return symbols;
+        }
+
+        private float[] measureAdvances(String word) {
+            final int[] offsets = HgramOcrText.graphemeOffsets(word);
+            final float[] advances = new float[offsets.length - 1];
+            for (int i = 0; i < advances.length; i++) {
+                advances[i] = Math.max(0.1f, advancePaint.measureText(word, offsets[i], offsets[i + 1]));
+            }
+            return advances;
         }
 
         private static boolean hasContent(HgramOcrLayout.PixelLine line) {

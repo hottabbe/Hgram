@@ -1,5 +1,7 @@
 package xyz.nextalone.nagram.hgram;
 
+import android.graphics.Path;
+
 /**
  * One affine transform shared by OCR highlight, markers, Copy and touch. The matrix maps
  * normalized OCR coordinates [0..1] directly to viewer/screen coordinates.
@@ -64,6 +66,39 @@ public final class HgramOcrSelectionGeometry {
     /** 1 = anchor, 2 = focus; ties choose focus so a short word is deterministic. */
     public static int nearestMarker(float anchorDistance, float focusDistance) {
         return focusDistance <= anchorDistance ? 2 : 1;
+    }
+
+    /** Appends a clockwise screen-space quad with corner rounding in pixels. */
+    static void addRoundedQuad(Path path, float[] points, float radius) {
+        final float corner = Math.max(0f, radius);
+        final float winding = (points[2] - points[0]) * (points[7] - points[1])
+                - (points[3] - points[1]) * (points[6] - points[0]);
+        final int step = winding < 0f ? 6 : 2;
+        for (int i = 0; i < 8; i += 2) {
+            final int index = (i / 2 * step) % 8;
+            final float x = points[index];
+            final float y = points[index + 1];
+            final int prev = (index + 8 - step) % 8;
+            final int next = (index + step) % 8;
+            final float backX = points[prev] - x;
+            final float backY = points[prev + 1] - y;
+            final float forwardX = points[next] - x;
+            final float forwardY = points[next + 1] - y;
+            final float back = cornerFraction(corner, backX, backY);
+            final float forward = cornerFraction(corner, forwardX, forwardY);
+            if (i == 0) {
+                path.moveTo(x + backX * back, y + backY * back);
+            } else {
+                path.lineTo(x + backX * back, y + backY * back);
+            }
+            path.quadTo(x, y, x + forwardX * forward, y + forwardY * forward);
+        }
+        path.close();
+    }
+
+    private static float cornerFraction(float pixels, float dx, float dy) {
+        final float length = (float) Math.hypot(dx, dy);
+        return length == 0f ? 0f : Math.min(0.5f, pixels / length);
     }
 
     /**

@@ -64,6 +64,7 @@ import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.net.Uri;
+import android.util.LruCache;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -368,12 +369,12 @@ import xyz.nextalone.nagram.hgram.HgramAlbumNavigator;
 import xyz.nextalone.nagram.hgram.HgramAntiPeek;
 import xyz.nextalone.nagram.helper.MessageHelper;
 import xyz.nextalone.nagram.hgram.HgramConfig;
-import xyz.nextalone.nagram.hgram.HgramOcrCopy;
 import xyz.nextalone.nagram.hgram.HgramOcrDisplayText;
 import xyz.nextalone.nagram.hgram.HgramOcrDownloadCallback;
 import xyz.nextalone.nagram.hgram.HgramOcrDownloadSession;
 import xyz.nextalone.nagram.hgram.HgramOcrEngine;
 import xyz.nextalone.nagram.hgram.HgramOcrLayout;
+import xyz.nextalone.nagram.hgram.HgramOcrLiquidUi;
 import xyz.nextalone.nagram.hgram.HgramOcrModels;
 import xyz.nextalone.nagram.hgram.HgramOcrPhoto;
 import xyz.nextalone.nagram.hgram.HgramOcrProtection;
@@ -2082,44 +2083,53 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private String currentPathObject;
     private View ocrOverlay;
     private TextView ocrOverlayText;
-    private View ocrProgressView;
     private ActionMode ocrActionMode;
     private HgramOcrEngine.RequestToken ocrRequestToken;
     private boolean ocrRunning;
+    private boolean ocrRequested;
+    private boolean ocrSelectAtTouch;
+    private boolean ocrRestoreChrome;
+    private boolean ocrFocusMode;
+    private float ocrEntryX, ocrEntryY;
+    private final LruCache<String, HgramOcrEngine.Result> ocrCache = new LruCache<>(7);
+    private HgramOcrEngine.Result ocrReadyResult;
+    private final Runnable ocrPrescan = () -> scanOcrPhoto(false);
+    private static class OcrWorker {
+        static final org.telegram.messenger.DispatchQueue QUEUE = new org.telegram.messenger.DispatchQueue(
+                "hgramPhotoOcr", true, android.os.Process.THREAD_PRIORITY_BACKGROUND);
+    }
     private boolean ocrDestroyed;
     private HgramOcrLayout ocrLayout;
-    private String ocrFullText;
+    private HgramOcrLiquidUi ocrLiquidUi;
     private final Path ocrHintPath = new Path();
+    private final Path ocrScreenHintPath = new Path();
     private final Path ocrSelectedPath = new Path();
-    private final Paint ocrHintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private HgramOcrSelection ocrSelection;
-    private HgramOcrLayout.Line ocrSelectedLine;
-    private HgramOcrLayout.Word ocrSelectedWord;
-    private String ocrSelectedText;
-    private final RectF ocrCopyButtonRect = new RectF();
-    private final RectF ocrCopyLocalRect = new RectF();
-    private final float[] ocrCopyVisiblePolygon = new float[8];
-    private boolean ocrCopyVisibleValid;
-    private final float[] ocrMarkerAnchorScreen = new float[2];
-    private final float[] ocrMarkerFocusScreen = new float[2];
+    private final RectF ocrSelectionBounds = new RectF();
+    private final Matrix ocrLastPathMatrix = new Matrix();
+    private boolean ocrPathsDirty = true;
+    private boolean ocrHasScreenSelection;
+    private final float[] ocrFirstStem = new float[4];
+    private final float[] ocrLastStem = new float[4];
     private int ocrDraggingMarker;
-    private boolean ocrCopyButtonPressed;
+    private int ocrPressedAction;
+    private boolean ocrChipPressed;
+    private boolean ocrCopying;
+    private boolean ocrActionsAllowed;
+    private long ocrLastDoubleTap = -1;
+    private float ocrLastTapX, ocrLastTapY;
+    private Uri ocrSmartUri;
     private final Matrix ocrCanvasMatrix = new Matrix();
+    private final Matrix ocrBitmapMatrix = new Matrix();
+    private Bitmap ocrLoupeBitmap;
+    private final Matrix ocrRootCanvasMatrix = new Matrix();
+    private final Matrix ocrInverseRootMatrix = new Matrix();
     private final float[] ocrCanvasMatrixValues = new float[9];
     private final HgramOcrSelectionGeometry ocrSelectionGeometry = new HgramOcrSelectionGeometry();
     private final float[] ocrSelectionMatrixValues = new float[9];
     private final float[] ocrTapPoint = new float[2];
     private boolean ocrMatrixValid;
     private boolean ocrHintPathDirty = true;
-    private boolean ocrSelectedPathDirty = true;
-    private float ocrImageX;
-    private float ocrImageY;
-    private float ocrImageW;
-    private float ocrImageH;
-    private float ocrSelectedLeft;
-    private float ocrSelectedTop;
-    private float ocrSelectedRight;
-    private float ocrSelectedBottom;
     private AlertDialog ocrModelsDialog;
     private AlertDialog ocrModelsConfirmDialog;
     private Context ocrModelsDialogContext;
@@ -3213,6 +3223,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             super.dispatchDraw(canvas);
             View overlay = textSelectionHelper.getOverlayView(windowView.getContext());
             overlay.draw(canvas);
+            drawOcrLiquidUi(canvas);
         }
 
         @Override
@@ -4318,6 +4329,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     if (a == 0 && videoPlayer != null) {
                         currentVideoFinishedLoading = true;
                     }
+                    if (a == 0) {
+                        scheduleOcrPrescan();
+                    }
                     break;
                 }
             }
@@ -4934,6 +4948,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         windowView.addView(animatingImageView, LayoutHelper.createFrame(40, 40));
 
         containerView = new FrameLayoutDrawer(activity, activity);
+        ocrLiquidUi = null;
         containerView.setFocusable(false);
         if (framesRewinder != null) {
             framesRewinder.setParentView(containerView);
@@ -16233,6 +16248,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             return;
         }
         dismissOcrOverlay();
+        ocrReadyResult = null;
+        if (ocrLiquidUi != null) ocrLiquidUi.reset();
         abandonOcrDownloadSession(true);
         if (!init) {
             if (currentThumb != null) {
@@ -16693,6 +16710,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 Math.max(1, placeProvider == null ? 1 : placeProvider.getSelectedCount())
             );
         }
+        scheduleOcrPrescan();
     }
 
     private void resetIndexForDeferredImageLoading() {
@@ -19593,6 +19611,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     float lastX;
     float longPressX;
+    float longPressY;
     Runnable longPressRunnable = this::onLongPress;
 
     private boolean onTouchEvent(MotionEvent ev) {
@@ -19731,12 +19750,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             }
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 longPressX = ev.getX();
+                longPressY = ev.getY();
                 AndroidUtilities.runOnUIThread(longPressRunnable, 300);
             } else {
                 AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
             }
         } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            if (Math.abs(longPressX - lastX) > AndroidUtilities.touchSlop) {
+            if (Math.abs(longPressX - lastX) > AndroidUtilities.touchSlop
+                    || Math.abs(longPressY - ev.getY()) > AndroidUtilities.touchSlop) {
                 AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
             }
 
@@ -20234,6 +20255,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             }
             renderNode.setPosition(0, 0, canvas.getWidth(), canvas.getHeight() + AndroidUtilities.navigationBarHeight);
             canvas = renderNode.beginRecording();
+        }
+        ocrMatrixValid = false;
+        if (ocrFocusMode || ocrRequested || ocrLiquidUi != null && ocrLiquidUi.isPhotoEffectRunning()) {
+            canvas.getMatrix(ocrRootCanvasMatrix);
+            ocrRootCanvasMatrix.invert(ocrInverseRootMatrix);
         }
         if (parentFragment != null && parentFragment.getFragmentView() != null) {
             if (!scroller.isFinished()) {
@@ -21118,14 +21144,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private void drawCenterImageInternal(Canvas canvas, float currentMirror, float alpha) {
-        if (ocrLayout != null) {
-            ocrImageX = centerImage.getImageX();
-            ocrImageY = centerImage.getImageY();
-            ocrImageW = centerImage.getImageWidth();
-            ocrImageH = centerImage.getImageHeight();
-        } else {
-            ocrMatrixValid = false;
-        }
         boolean mirror = false;
         if (!imagesArrLocals.isEmpty()) {
             if (currentEditMode == EDIT_MODE_CROP || sendPhotoType == SELECT_TYPE_AVATAR) {
@@ -21153,8 +21171,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             stickerMakerView.drawOutline(canvas, false, containerView, switchingToMode != -1);
             centerImage.setAlpha(alpha);
             centerImage.draw(canvas);
-            if (ocrLayout != null && currentEditMode == EDIT_MODE_NONE && !isCurrentVideo && !isCaptionOpen()) {
-                drawOcrHint(canvas, alpha);
+            if ((ocrFocusMode || ocrRequested || ocrLiquidUi != null && ocrLiquidUi.isPhotoEffectRunning())
+                    && currentEditMode == EDIT_MODE_NONE && !isCurrentVideo) {
+                captureOcrImageTransform(canvas);
             }
             stickerMakerView.drawOutline(canvas, true, containerView, switchingToMode != -1);
             stickerMakerView.drawSegmentBorderPath(canvas, centerImage, centerImageTransform, containerView);
@@ -21459,6 +21478,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     @Override
     public boolean canDoubleTap(MotionEvent e) {
+        if (ocrFocusMode) return true;
         if (checkImageView.getVisibility() != View.VISIBLE && !drawPressedDrawable[0] && !drawPressedDrawable[1]) {
             float x = e.getX();
             int side = NekoConfig.disablePhotoSideAction.Bool() ? 0 : Math.min(135, containerView.getMeasuredWidth() / 8);
@@ -21486,6 +21506,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     @Override
     public boolean onSingleTapUp(MotionEvent e) {
+        if (ocrFocusMode && doubleTapEnabled) return false;
         if (!canZoom && !doubleTapEnabled) {
             return onSingleTapConfirmed(e);
         }
@@ -21518,10 +21539,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     public void onLongPress() {
         if (HgramConfig.isOcrLongPressEnabled() && isOcrPhotoAvailable()) {
             discardTap = true;
+            if (isOcrVisible()) return;
+            ocrSelectAtTouch = true;
+            ocrEntryX = longPressX;
+            ocrEntryY = longPressY;
             final Context context = currentOcrContext();
             if (context == null || !HgramOcrModels.isReady(context)) {
                 showOcrModelsDownloadDialog();
-            } else if (!ocrRunning && !isOcrVisible()) {
+            } else {
                 runOcrForCurrentPhoto();
             }
             return;
@@ -21643,18 +21668,54 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private void runOcrForCurrentPhoto() {
-        if (containerView == null || ocrDestroyed || ocrRunning || isOcrVisible()
-                || !HgramConfig.isOcrLongPressEnabled()) {
+        scanOcrPhoto(true);
+    }
+
+    private void scheduleOcrPrescan() {
+        AndroidUtilities.cancelRunOnUIThread(ocrPrescan);
+        if (HgramConfig.isOcrLongPressEnabled()) {
+            AndroidUtilities.runOnUIThread(ocrPrescan, 150);
+        }
+    }
+
+    private void scanOcrPhoto(boolean requested) {
+        if (containerView == null || ocrDestroyed || !isVisible() || isOcrVisible()
+                || !HgramConfig.isOcrLongPressEnabled() || !isOcrPhotoAvailable()
+                || currentEditMode != EDIT_MODE_NONE || isCaptionOpen()) {
+            return;
+        }
+        if (!requested && (changingPage || animationStartTime != 0 || animationInProgress != 0)) {
+            scheduleOcrPrescan();
+            return;
+        }
+        final Context context = currentOcrContext();
+        final boolean cacheable = !isOcrCopyProtected();
+        if (!requested && (!cacheable || context == null)) {
+            return;
+        }
+        if (ocrRunning) {
+            if (requested && !ocrRequested) {
+                ocrRequested = true;
+                startOcrScanFeedback();
+            }
             return;
         }
         final File file = resolveOcrFile();
-        if (file == null) {
-            showOcrToast(R.string.HgramOcrFailed);
+        if (file == null || context == null) {
+            if (requested) showOcrToast(R.string.HgramOcrFailed);
             return;
         }
-        final Context context = activityContext != null ? activityContext : parentActivity;
-        if (context == null) {
-            showOcrToast(R.string.HgramOcrFailed);
+        final String cacheKey = currentAccount + ":" + currentOcrPhotoKey() + ":"
+                + file.getAbsolutePath() + ":" + file.lastModified() + ":" + file.length();
+        final HgramOcrEngine.Result cached = cacheable ? ocrCache.get(cacheKey) : null;
+        if (cached != null) {
+            if (requested) {
+                presentOcrResult(cached);
+            } else {
+                ocrReadyResult = cached.status == HgramOcrEngine.Status.OK ? cached : null;
+                if (ocrReadyResult != null) ocrUi();
+                containerView.invalidate();
+            }
             return;
         }
         final Context appContext = context.getApplicationContext();
@@ -21666,7 +21727,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             createdToken = null;
         }
         if (createdToken == null) {
-            showOcrToast(R.string.HgramOcrFailed);
+            if (requested) showOcrToast(R.string.HgramOcrFailed);
             return;
         }
         final HgramOcrEngine.RequestToken token = createdToken;
@@ -21674,8 +21735,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         final String photoKey = ocrDownloadSession.photoKey();
         ocrRequestToken = token;
         ocrRunning = true;
-        showOcrProgress(true);
-        Utilities.globalQueue.postRunnable(() -> {
+        ocrRequested = requested;
+        if (requested) startOcrScanFeedback();
+        OcrWorker.QUEUE.postRunnable(() -> {
             HgramOcrEngine.Result result;
             try {
                 result = engine.recognize(appContext, file, token);
@@ -21683,18 +21745,20 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 result = null;
             }
             final HgramOcrEngine.Result finalResult = result;
-            AndroidUtilities.runOnUIThread(() -> handleOcrResult(token, generation, photoKey, finalResult));
+            AndroidUtilities.runOnUIThread(() -> handleOcrResult(token, generation, photoKey,
+                    cacheable ? cacheKey : null, finalResult));
         });
     }
 
     private void handleOcrResult(HgramOcrEngine.RequestToken token, long generation, String photoKey,
-                                 HgramOcrEngine.Result result) {
+                                 String cacheKey, HgramOcrEngine.Result result) {
         if (token != ocrRequestToken) {
             return;
         }
         ocrRequestToken = null;
         ocrRunning = false;
-        showOcrProgress(false);
+        final boolean requested = ocrRequested;
+        ocrRequested = false;
         try {
             final Context appContext = (activityContext != null ? activityContext
                     : ApplicationLoader.applicationContext);
@@ -21705,6 +21769,19 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 || !ocrDownloadSession.isCurrent(generation, photoKey)) {
             return;
         }
+        if (cacheKey != null && !isOcrCopyProtected() && result != null && !result.cancelled
+                && (result.status == HgramOcrEngine.Status.OK || result.status == HgramOcrEngine.Status.EMPTY)) {
+            ocrCache.put(cacheKey, result);
+            ocrReadyResult = result.status == HgramOcrEngine.Status.OK ? result : null;
+            if (ocrReadyResult != null) ocrUi();
+            containerView.invalidate();
+        }
+        if (requested) {
+            presentOcrResult(result);
+        }
+    }
+
+    private void presentOcrResult(HgramOcrEngine.Result result) {
         if (result != null && result.status == HgramOcrEngine.Status.NEED_MODELS) {
             showOcrModelsDownloadDialog();
             return;
@@ -21738,441 +21815,340 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 + " video=" + isCurrentVideo
                 + " aspect=" + aspect);
         if (boxes) {
-            showOcrLayout(layout, fullText);
+            showOcrLayout(layout);
         } else {
             // Boxes are unavailable or do not match the displayed bitmap: honest text mode.
             showOcrOverlay(fullText);
         }
     }
 
-    private void showOcrLayout(HgramOcrLayout layout, String fullText) {
-        dismissOcrOverlay();
+    private void showOcrLayout(HgramOcrLayout layout) {
         if (containerView == null) {
             return;
         }
         ocrLayout = layout;
-        ocrFullText = fullText;
         ocrSelection = new HgramOcrSelection(layout);
         ocrMatrixValid = false;
         ocrHintPathDirty = true;
         clearOcrSelection();
+        ocrPathsDirty = true;
+        ocrActionsAllowed = !isOcrCopyProtected();
+        ocrUi().setActionsAllowed(ocrActionsAllowed);
+        ocrFocusMode = true;
+        prepareOcrLoupeBitmap(layout);
+        ocrRestoreChrome = isActionBarVisible;
+        if (ocrRestoreChrome) {
+            toggleActionBar(false, true, new ActionBarToggleParams().enableTranslationAnimation(true));
+        }
         containerView.invalidate();
+    }
+
+    private void prepareOcrLoupeBitmap(HgramOcrLayout layout) {
+        final File file = resolveOcrFile();
+        final Bitmap displayed = centerImage.getBitmap();
+        if (file == null || displayed == null) return;
+        final int width = displayed.getWidth(), height = displayed.getHeight();
+        final int shownLongSide = Math.max(width, height);
+        OcrWorker.QUEUE.postRunnable(() -> {
+            Bitmap bitmap;
+            try {
+                final BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+                final int sourceLongSide = Math.max(options.outWidth, options.outHeight);
+                if (options.outWidth <= 0 || options.outHeight <= 0
+                        || Math.abs(options.outWidth / (float) options.outHeight / (width / (float) height) - 1f) > .035f) {
+                    return;
+                }
+                options.inSampleSize = 1;
+                while (sourceLongSide / options.inSampleSize > 4096) options.inSampleSize *= 2;
+                if (sourceLongSide / options.inSampleSize <= shownLongSide) return;
+                options.inJustDecodeBounds = false;
+                bitmap = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+            } catch (RuntimeException | OutOfMemoryError e) {
+                FileLog.e(e);
+                return;
+            }
+            if (bitmap == null) return;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (ocrFocusMode && ocrLayout == layout) {
+                    ocrLoupeBitmap = bitmap;
+                    containerView.invalidate();
+                }
+            });
+        });
+    }
+
+    private HgramOcrLiquidUi ocrUi() {
+        if (ocrLiquidUi == null) {
+            ocrLiquidUi = new HgramOcrLiquidUi(containerView);
+        }
+        return ocrLiquidUi;
+    }
+
+    private void startOcrScanFeedback() {
+        ocrUi().startScan(ocrSelectAtTouch ? ocrEntryX : containerView.getWidth() / 2f,
+                ocrSelectAtTouch ? ocrEntryY : containerView.getHeight() / 2f);
     }
 
     private void clearOcrSelection() {
         if (ocrSelection != null) {
             ocrSelection.clear();
         }
-        ocrSelectedLine = null;
-        ocrSelectedWord = null;
-        ocrSelectedText = null;
-        ocrCopyButtonRect.setEmpty();
-        ocrCopyLocalRect.setEmpty();
-        ocrCopyVisibleValid = false;
-        ocrMarkerAnchorScreen[0] = ocrMarkerAnchorScreen[1] = 0f;
-        ocrMarkerFocusScreen[0] = ocrMarkerFocusScreen[1] = 0f;
         ocrDraggingMarker = 0;
-        ocrCopyButtonPressed = false;
-        ocrSelectedPathDirty = true;
+        ocrPressedAction = 0;
+        ocrChipPressed = false;
+        ocrCopying = false;
+        ocrLastDoubleTap = -1;
+        ocrSmartUri = null;
+        ocrSelectedPath.rewind();
+        ocrSelectionBounds.setEmpty();
+        ocrHasScreenSelection = false;
     }
 
-    private void setOcrSelection(float left, float top, float right, float bottom, String text) {
-        ocrSelectedLeft = left;
-        ocrSelectedTop = top;
-        ocrSelectedRight = right;
-        ocrSelectedBottom = bottom;
-        ocrSelectedText = text;
-        ocrSelectedPathDirty = true;
-    }
-
-    private void drawOcrHint(Canvas canvas, float alpha) {
-        final HgramOcrLayout layout = ocrLayout;
-        if (layout == null || layout.isEmpty()) {
-            return;
-        }
-        final float frameAlpha = Utilities.clamp01(alpha);
-        if (frameAlpha <= 0f) {
-            return;
-        }
-        if (ocrHintPathDirty) {
-            ocrHintPath.rewind();
-            for (int i = 0, n = layout.lines.size(); i < n; i++) {
-                final HgramOcrLayout.Line line = layout.lines.get(i);
-                ocrHintPath.addRect(line.left, line.top, line.right, line.bottom, Path.Direction.CW);
-            }
-            ocrHintPathDirty = false;
-        }
-        if (ocrSelectedPathDirty) {
-            ocrSelectedPath.rewind();
-            if (ocrSelection != null && ocrSelection.hasSelection()) {
-                for (HgramOcrSelection.WordRef ref : ocrSelection.selectedWords()) {
-                    final HgramOcrLayout.Word word = ref.word;
-                    ocrSelectedPath.addRect(word.left, word.top, word.right, word.bottom, Path.Direction.CW);
-                }
-            }
-            ocrSelectedPathDirty = false;
-        }
-
+    /** Capture the actual ImageReceiver transform inside the viewer's zoom/pan canvas. */
+    private void captureOcrImageTransform(Canvas canvas) {
+        final Bitmap bitmap = ocrLoupeBitmap != null ? ocrLoupeBitmap : centerImage.getBitmap();
+        if (bitmap == null || bitmap.isRecycled()) return;
         canvas.save();
-        canvas.translate(ocrImageX, ocrImageY);
-        canvas.scale(ocrImageW, ocrImageH);
-        canvas.clipRect(0f, 0f, 1f, 1f);
-        if (layout.space == HgramOcrLayout.SPACE_RAW) {
-            // Raw OCR space: apply the display orientation exactly once (same mapping as HgramOcrLayout.mapPoint).
-            final int orientation = centerImage.getOrientation();
-            final int invert = centerImage.getInvert();
-            if (orientation != 0 || invert != 0) {
-                canvas.translate(0.5f, 0.5f);
-                if (invert == 1) {
-                    canvas.scale(-1f, 1f);
-                } else if (invert == 2) {
-                    canvas.scale(1f, -1f);
-                }
-                if (orientation != 0) {
-                    canvas.rotate(orientation);
-                }
-                canvas.translate(-0.5f, -0.5f);
-            }
-        }
-        // The exact matrix used for the highlight is also used for markers, Copy and hit-testing.
+        canvas.translate(centerImage.getImageX(), centerImage.getImageY());
+        canvas.scale(centerImage.getImageWidth(), centerImage.getImageHeight());
         canvas.getMatrix(ocrCanvasMatrix);
+        ocrCanvasMatrix.postConcat(ocrInverseRootMatrix);
+        final int orientation = centerImage.getOrientation();
+        final int invert = centerImage.getInvert();
+        if (orientation != 0 || invert != 0) {
+            canvas.translate(.5f, .5f);
+            if (invert == 1) canvas.scale(-1f, 1f);
+            if (invert == 2) canvas.scale(1f, -1f);
+            canvas.rotate(orientation);
+            canvas.translate(-.5f, -.5f);
+        }
+        canvas.getMatrix(ocrBitmapMatrix);
+        if (ocrLayout == null || ocrLayout.space == HgramOcrLayout.SPACE_RAW) {
+            ocrCanvasMatrix.set(ocrBitmapMatrix);
+            ocrCanvasMatrix.postConcat(ocrInverseRootMatrix);
+        }
+        ocrBitmapMatrix.preScale(1f / bitmap.getWidth(), 1f / bitmap.getHeight());
+        ocrBitmapMatrix.postConcat(ocrInverseRootMatrix);
+        canvas.restore();
         ocrCanvasMatrix.getValues(ocrCanvasMatrixValues);
         ocrMatrixValid = ocrSelectionGeometry.set(ocrCanvasMatrixValues);
-        ocrHintPaint.setColor(Theme.getColor(Theme.key_chat_inTextSelectionHighlight, resourcesProvider));
-        ocrHintPaint.setAlpha((int) (0x28 * frameAlpha));
-        canvas.drawPath(ocrHintPath, ocrHintPaint);
-        if (ocrSelection != null && ocrSelection.hasSelection()) {
-            ocrHintPaint.setAlpha((int) (0x66 * frameAlpha));
-            canvas.drawPath(ocrSelectedPath, ocrHintPaint);
-        }
-        drawOcrSelectionUi(canvas, frameAlpha);
-        canvas.restore();
     }
 
-    /** Markers and Copy in the same normalized canvas; sizes are divided by the screen scale. */
-    private void drawOcrSelectionUi(Canvas canvas, float frameAlpha) {
-        final HgramOcrSelection selection = ocrSelection;
-        if (selection == null || !selection.hasSelection() || !ocrMatrixValid) {
-            ocrCopyButtonRect.setEmpty();
-            return;
-        }
-        final HgramOcrSelection.WordRef anchorWord = selection.wordAt(selection.anchor());
-        final HgramOcrSelection.WordRef focusWord = selection.wordAt(selection.focus());
-        if (anchorWord == null || focusWord == null) return;
-        final boolean forward = selection.anchor() <= selection.focus();
-        final float sx = Math.max(0.0001f, ocrSelectionGeometry.screenScaleX());
-        final float sy = Math.max(0.0001f, ocrSelectionGeometry.screenScaleY());
-        final float anchorX = HgramOcrSelectionGeometry.clamp(
-                forward ? anchorWord.word.left : anchorWord.word.right, 0f, 1f);
-        final float focusX = HgramOcrSelectionGeometry.clamp(
-                forward ? focusWord.word.right : focusWord.word.left, 0f, 1f);
-        final float anchorY = HgramOcrSelectionGeometry.clamp(anchorWord.word.bottom, 0f, 1f);
-        final float focusY = HgramOcrSelectionGeometry.clamp(focusWord.word.bottom, 0f, 1f);
-        mapOcrNormalizedToScreen(anchorX, anchorY, ocrMarkerAnchorScreen);
-        mapOcrNormalizedToScreen(focusX, focusY, ocrMarkerFocusScreen);
-
-        final float radius = dp(6);
-        ocrHintPaint.setStyle(Paint.Style.FILL);
-        ocrHintPaint.setColor(Theme.getColor(Theme.key_chat_inTextSelectionHighlight, resourcesProvider));
-        ocrHintPaint.setAlpha((int) (0xFF * frameAlpha));
-        drawOcrMarker(canvas, anchorX, anchorY, radius, sx, sy);
-        drawOcrMarker(canvas, focusX, focusY, radius, sx, sy);
-        ocrHintPaint.setStyle(Paint.Style.STROKE);
-        ocrHintPaint.setStrokeWidth(1.5f);
-        ocrHintPaint.setColor(0xFFFFFFFF);
-        drawOcrMarker(canvas, anchorX, anchorY, radius, sx, sy);
-        drawOcrMarker(canvas, focusX, focusY, radius, sx, sy);
-        ocrHintPaint.setStyle(Paint.Style.FILL);
-
-        if (isOcrCopyProtected()) {
-            ocrCopyButtonRect.setEmpty();
-            ocrCopyLocalRect.setEmpty();
-            return;
-        }
-        float minX = 1f, minY = 1f, maxX = 0f, maxY = 0f;
-        for (HgramOcrSelection.WordRef ref : selection.selectedWords()) {
-            minX = Math.min(minX, ref.word.left);
-            minY = Math.min(minY, ref.word.top);
-            maxX = Math.max(maxX, ref.word.right);
-            maxY = Math.max(maxY, ref.word.bottom);
-        }
-        final float padH = dp(10);
-        ocrHintPaint.setTextSize(dp(14));
-        final String copy = activityContext != null
-                ? activityContext.getString(android.R.string.copy) : "Copy";
-        final float widthPx = ocrHintPaint.measureText(copy) + padH * 2;
-        final float heightPx = dp(28);
-        final float width = widthPx / sx;
-        final float height = heightPx / sy;
-        final int viewWidth = containerView != null ? containerView.getWidth() : getContainerViewWidth();
-        final int viewHeight = containerView != null ? containerView.getHeight() : getContainerViewHeight();
-        final float[] corner = new float[2];
-        final float[] viewport = ocrCopyVisiblePolygon;
-        float visLeft = 0f, visTop = 0f, visRight = 1f, visBottom = 1f;
-        ocrCopyVisibleValid = true;
-        final float[] screenX = {0f, viewWidth, viewWidth, 0f};
-        final float[] screenY = {0f, 0f, viewHeight, viewHeight};
-        for (int i = 0; i < 4; i++) {
-            if (!ocrSelectionGeometry.mapScreenToNormalized(screenX[i], screenY[i], corner)) {
-                ocrCopyVisibleValid = false;
-                break;
+    private void drawOcrLiquidUi(Canvas canvas) {
+        if (ocrLiquidUi == null) return;
+        final boolean available = ocrOverlay == null && currentEditMode == EDIT_MODE_NONE
+                && !isCurrentVideo && !isCaptionOpen();
+        final boolean focus = available && ocrFocusMode;
+        boolean selected = false;
+        if (focus && ocrMatrixValid && ocrLayout != null) {
+            if (ocrHintPathDirty) {
+                ocrHintPath.rewind();
+                for (int i = 0, count = ocrLayout.lines.size(); i < count; i++) {
+                    HgramOcrLayout.Line line = ocrLayout.lines.get(i);
+                    line.appendOutline(ocrHintPath);
+                }
+                ocrHintPathDirty = false;
             }
-            viewport[i * 2] = corner[0];
-            viewport[i * 2 + 1] = corner[1];
-            visLeft = Math.min(visLeft, corner[0]);
-            visTop = Math.min(visTop, corner[1]);
-            visRight = Math.max(visRight, corner[0]);
-            visBottom = Math.max(visBottom, corner[1]);
-        }
-        visLeft = Math.max(0f, visLeft);
-        visTop = Math.max(0f, visTop);
-        visRight = Math.min(1f, visRight);
-        visBottom = Math.min(1f, visBottom);
-        float left = (minX + maxX - width) / 2f;
-        float top = minY - height - dp(8) / sy;
-        left = visRight - visLeft >= width
-                ? HgramOcrSelectionGeometry.clamp(left, visLeft, visRight - width) : visLeft;
-        top = visBottom - visTop >= height
-                ? HgramOcrSelectionGeometry.clamp(top, visTop, visBottom - height) : visTop;
-        final float localRight = Math.min(visRight, left + width);
-        final float localBottom = Math.min(visBottom, top + height);
-        ocrCopyLocalRect.set(left, top, localRight, localBottom);
-        final float[] p = ocrTapPoint;
-        ocrCopyButtonRect.set(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE);
-        addOcrScreenPoint(p, left, top);
-        addOcrScreenPoint(p, localRight, top);
-        addOcrScreenPoint(p, left, localBottom);
-        addOcrScreenPoint(p, localRight, localBottom);
-        canvas.save();
-        canvas.translate(left, top);
-        canvas.scale(1f / sx, 1f / sy);
-        ocrHintPaint.setColor(Theme.getColor(Theme.key_chat_serviceBackground, resourcesProvider));
-        ocrHintPaint.setAlpha((int) (0xF0 * frameAlpha));
-        canvas.drawRoundRect(0f, 0f, widthPx, heightPx, dp(8), dp(8), ocrHintPaint);
-        ocrHintPaint.setColor(0xFFFFFFFF);
-        ocrHintPaint.setAlpha((int) (0xFF * frameAlpha));
-        canvas.drawText(copy, padH, heightPx / 2f - (ocrHintPaint.ascent() + ocrHintPaint.descent()) / 2f, ocrHintPaint);
-        canvas.restore();
-    }
-
-    private void drawOcrMarker(Canvas canvas, float nx, float ny, float radius,
-                               float sx, float sy) {
-        canvas.save();
-        canvas.translate(nx, ny);
-        canvas.scale(1f / sx, 1f / sy);
-        canvas.drawCircle(0f, 0f, radius, ocrHintPaint);
-        canvas.restore();
-    }
-
-    private void mapOcrNormalizedToScreen(float nx, float ny, float[] out) {
-        if (!ocrSelectionGeometry.mapNormalizedToScreen(nx, ny, out)) {
-            out[0] = out[1] = 0f;
-        }
-    }
-
-    /** Normalized corners may arrive mirrored/rotated; the screen rect must stay ordered. */
-    private void addOcrScreenPoint(float[] point, float nx, float ny) {
-        mapOcrNormalizedToScreen(nx, ny, point);
-        ocrCopyButtonRect.left = Math.min(ocrCopyButtonRect.left, point[0]);
-        ocrCopyButtonRect.top = Math.min(ocrCopyButtonRect.top, point[1]);
-        ocrCopyButtonRect.right = Math.max(ocrCopyButtonRect.right, point[0]);
-        ocrCopyButtonRect.bottom = Math.max(ocrCopyButtonRect.bottom, point[1]);
-    }
-
-    private boolean isOcrCopyHit(float x, float y) {
-        if (ocrSelection == null || !ocrSelection.hasSelection() || isOcrCopyProtected()
-                || ocrCopyLocalRect.isEmpty() || !ocrMatrixValid || !ocrCopyVisibleValid) {
-            return false;
-        }
-        if (!ocrSelectionGeometry.mapScreenToNormalized(x, y, ocrTapPoint)) {
-            return false;
-        }
-        return HgramOcrSelectionGeometry.copyHit(
-                ocrCopyLocalRect.left, ocrCopyLocalRect.top,
-                ocrCopyLocalRect.right, ocrCopyLocalRect.bottom,
-                ocrCopyVisiblePolygon, ocrTapPoint[0], ocrTapPoint[1]);
-    }
-
-    private void handleOcrTap(float x, float y) {
-        final HgramOcrLayout layout = ocrLayout;
-        if (layout == null || ocrSelection == null) {
-            return;
-        }
-        if (isOcrCopyHit(x, y)) {
-            copyOcrText(ocrSelection.text());
-            return;
-        }
-        HgramOcrLayout.Word word = null;
-        HgramOcrLayout.Line line = null;
-        if (ocrMatrixValid && ocrSelectionGeometry.mapScreenToNormalized(x, y, ocrTapPoint)) {
-            final float nx = ocrTapPoint[0];
-            final float ny = ocrTapPoint[1];
-            if (nx >= -0.02f && nx <= 1.02f && ny >= -0.02f && ny <= 1.02f) {
-                final float padPx = dp(3);
-                final float scaleX = Math.max(0.0001f, ocrSelectionGeometry.screenScaleX());
-                final float scaleY = Math.max(0.0001f, ocrSelectionGeometry.screenScaleY());
-                final float padX = padPx / scaleX;
-                final float padY = padPx / scaleY;
-                word = layout.hitWord(nx, ny, padX, padY);
-                if (word == null) {
-                    line = layout.hitLine(nx, ny, padX, padY);
+            if (ocrPathsDirty || !ocrLastPathMatrix.equals(ocrCanvasMatrix)) {
+                ocrPathsDirty = false;
+                ocrLastPathMatrix.set(ocrCanvasMatrix);
+                ocrHintPath.transform(ocrCanvasMatrix, ocrScreenHintPath);
+                if (ocrSelection.hasSelection()) {
+                    final boolean anchorFirst = ocrSelection.isAnchorFirst();
+                    ocrHasScreenSelection = ocrSelection.writeSelectionPath(ocrSelectedPath,
+                            ocrCanvasMatrix, dpf2(6.5f), anchorFirst ? ocrFirstStem : ocrLastStem,
+                            anchorFirst ? ocrLastStem : ocrFirstStem);
+                    ocrSelectedPath.computeBounds(ocrSelectionBounds, true);
                 }
             }
-        }
-
-        if (word == null && line == null) {
-            if (ocrSelection.hasSelection()) {
-                clearOcrSelection();
-                finishOcrActionMode();
-                if (containerView != null) {
-                    containerView.invalidate();
-                }
-            } else {
-                dismissOcrOverlay();
+            selected = ocrHasScreenSelection;
+            if (ocrSelectAtTouch) {
+                ocrSelectAtTouch = false;
+                AndroidUtilities.runOnUIThread(ocrSelectEntry);
             }
+        }
+        final float topSafe = Math.max(containerView.getPaddingTop(), AndroidUtilities.statusBarHeight);
+        float bottomSafe = containerView.getHeight()
+                - Math.max(containerView.getPaddingBottom(), AndroidUtilities.navigationBarHeight);
+        if (!focus && isActionBarVisible) {
+            bottomSafe -= dp(48);
+            if (bottomLayout != null && bottomLayout.getVisibility() == View.VISIBLE && bottomLayout.getHeight() > 0) {
+                bottomSafe = Math.min(bottomSafe, bottomLayout.getTop());
+            }
+            if (groupedPhotosListView != null && groupedPhotosListView.getVisibility() == View.VISIBLE
+                    && groupedPhotosListView.getHeight() > 0) {
+                bottomSafe = Math.min(bottomSafe, groupedPhotosListView.getTop());
+            }
+        }
+        final HgramOcrLiquidUi ui = ocrLiquidUi;
+        final Bitmap bitmap = ocrLoupeBitmap != null ? ocrLoupeBitmap : centerImage.getBitmap();
+        ui.draw(canvas, ocrMatrixValid ? bitmap : null,
+                ocrBitmapMatrix, ocrLayout != null && ocrMatrixValid ? ocrScreenHintPath : null,
+                ocrSelectedPath, ocrSelectionBounds, ocrFirstStem, ocrLastStem,
+                Theme.getColor(Theme.key_chat_inTextSelectionHighlight, resourcesProvider),
+                available && ocrReadyResult != null && !changingPage && animationStartTime == 0,
+                focus, selected, topSafe, bottomSafe);
+    }
+
+    private final Runnable ocrSelectEntry = () -> {
+        if (ocrLayout != null) handleOcrTap(ocrEntryX, ocrEntryY, 1, false);
+    };
+
+    private void handleOcrTap(float x, float y, int taps, boolean dismissOnMiss) {
+        if (ocrLayout == null || ocrSelection == null || ocrCopying || !ocrMatrixValid
+                || !ocrSelectionGeometry.mapScreenToNormalized(x, y, ocrTapPoint)) return;
+        final float nx = ocrTapPoint[0], ny = ocrTapPoint[1];
+        final float padX = dp(4) / Math.max(.0001f, ocrSelectionGeometry.screenScaleX());
+        final float padY = dp(4) / Math.max(.0001f, ocrSelectionGeometry.screenScaleY());
+        if (taps == 1) {
+            HgramOcrLayout.Word word = ocrLayout.hitWord(nx, ny, padX, padY);
+            if (word != null) {
+                ocrSelection.selectWord(word);
+                onOcrSelectionChanged();
+                return;
+            }
+        }
+        HgramOcrLayout.Line line = ocrLayout.hitLine(nx, ny, padX, padY);
+        if (line == null) {
+            if (dismissOnMiss) dismissOcrOverlay();
             return;
         }
-
-        final int wordIndex = word != null ? ocrSelection.indexOf(word) : -1;
-        final boolean sameSelection = wordIndex >= 0
-                ? ocrSelection.anchor() == wordIndex && ocrSelection.focus() == wordIndex
-                : line != null && ocrSelection.firstIndexOfLine(line) >= 0
-                        && ocrSelection.anchor() == ocrSelection.firstIndexOfLine(line)
-                        && ocrSelection.focus() == ocrSelection.lastIndexOfLine(line);
-        if (sameSelection) {
-            clearOcrSelection();
-            finishOcrActionMode();
-            if (containerView != null) {
-                containerView.invalidate();
-            }
-            return;
-        }
-
-        finishOcrActionMode();
-        if (word != null) {
-            ocrSelection.selectWord(word);
-            ocrSelectedWord = word;
-            ocrSelectedLine = null;
+        if (taps >= 3) {
+            ocrSelection.selectBlock(line);
         } else {
             ocrSelection.selectLine(line);
-            ocrSelectedLine = line;
-            ocrSelectedWord = null;
         }
-        ocrSelectedText = ocrSelection.text();
-        ocrSelectedPathDirty = true;
-        if (containerView != null) {
-            containerView.invalidate();
-        }
+        onOcrSelectionChanged();
     }
 
-    /** Handles marker/button touches before pan/zoom; returns true only inside our targets. */
-    private boolean handleOcrSelectionTouch(MotionEvent ev) {
-        final HgramOcrSelection selection = ocrSelection;
-        if (ocrLayout == null || selection == null || !selection.hasSelection()) {
-            return false;
-        }
-        final float x = ev.getX();
-        final float y = ev.getY();
-        final int action = ev.getActionMasked();
+    private boolean handleOcrSelectionTouch(MotionEvent event) {
+        if (ocrLiquidUi == null) return false;
+        final int action = event.getActionMasked();
+        final float x = event.getX(), y = event.getY();
+        if (ocrCopying) return true;
         if (action == MotionEvent.ACTION_DOWN) {
-            ocrDraggingMarker = 0;
-            if (isOcrCopyHit(x, y)) {
-                ocrCopyButtonPressed = true;
-                // A marker/Copy touch must never reach handleOcrTap() and clear the selection.
-                discardTap = true;
-                return true;
+            ocrChipPressed = ocrReadyResult != null && !ocrFocusMode && ocrLiquidUi.hitChip(x, y);
+            ocrPressedAction = ocrFocusMode && ocrActionsAllowed ? ocrLiquidUi.hitAction(x, y) : 0;
+            int handle = ocrFocusMode ? ocrLiquidUi.hitHandle(x, y) : 0;
+            if (!ocrChipPressed && ocrPressedAction == 0 && handle == 0) return false;
+            AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
+            if (handle != 0 && ocrPressedAction == 0) {
+                boolean anchorFirst = ocrSelection.isAnchorFirst();
+                ocrDraggingMarker = (handle == HgramOcrLiquidUi.HANDLE_FIRST) == anchorFirst ? 1 : 2;
+                ocrLiquidUi.updateFinger(x, y, handle);
             }
-            final float anchorDistance = distance(x, y, ocrMarkerAnchorScreen);
-            final float focusDistance = distance(x, y, ocrMarkerFocusScreen);
-            final float radius = dp(24);
-            final boolean anchorHit = anchorDistance <= radius && isOcrMarkerHit(x, y, ocrMarkerAnchorScreen);
-            final boolean focusHit = focusDistance <= radius && isOcrMarkerHit(x, y, ocrMarkerFocusScreen);
-            if (anchorHit || focusHit) {
-                // Nearest marker wins; ties and a fully overlapping short word choose focus.
-                ocrDraggingMarker = focusHit && (!anchorHit
-                        || HgramOcrSelectionGeometry.nearestMarker(anchorDistance, focusDistance) == 2)
-                        ? 2 : 1;
-                discardTap = true;
-                return true;
-            }
-            return false;
+            return true;
         }
-        if (ocrCopyButtonPressed) {
+        if (!ocrChipPressed && ocrPressedAction == 0 && ocrDraggingMarker == 0) return false;
+        if (action == MotionEvent.ACTION_MOVE && ocrDraggingMarker != 0 && ocrMatrixValid
+                && ocrSelectionGeometry.mapScreenToNormalized(x, y - dp(10), ocrTapPoint)) {
+            float padX = dp(10) / Math.max(.0001f, ocrSelectionGeometry.screenScaleX());
+            float padY = dp(12) / Math.max(.0001f, ocrSelectionGeometry.screenScaleY());
+            if (ocrSelection.extendCharacter(ocrTapPoint[0], ocrTapPoint[1],
+                    ocrDraggingMarker == 1, padX, padY)) {
+                ocrLiquidUi.onCharacterBoundary();
+                onOcrSelectionChanged();
+            }
+            boolean first = (ocrDraggingMarker == 1) == ocrSelection.isAnchorFirst();
+            ocrLiquidUi.updateFinger(x, y, first ? HgramOcrLiquidUi.HANDLE_FIRST : HgramOcrLiquidUi.HANDLE_LAST);
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+                || action == MotionEvent.ACTION_POINTER_DOWN) {
+            boolean chip = ocrChipPressed;
+            int pressedAction = ocrPressedAction;
+            ocrChipPressed = false;
+            ocrPressedAction = ocrDraggingMarker = 0;
+            ocrLiquidUi.stopDrag();
             if (action == MotionEvent.ACTION_UP) {
-                if (isOcrCopyHit(x, y)) {
-                    copyOcrText(selection.text());
-                }
-                ocrCopyButtonPressed = false;
-            } else if (action == MotionEvent.ACTION_CANCEL) {
-                ocrCopyButtonPressed = false;
-            }
-            return true;
-        }
-        if (ocrDraggingMarker == 0) {
-            return false;
-        }
-        if (action == MotionEvent.ACTION_MOVE) {
-            updateOcrSelectionDrag(x, y, ocrDraggingMarker == 1);
-            return true;
-        }
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            ocrDraggingMarker = 0;
-            return true;
-        }
-        return false;
-    }
-
-    private static float distance(float x, float y, float[] point) {
-        final float dx = x - point[0];
-        final float dy = y - point[1];
-        return (float) Math.sqrt(dx * dx + dy * dy);
-    }
-
-    /** A clipped marker is hittable only on its visible part inside the image. */
-    private boolean isOcrMarkerHit(float x, float y, float[] marker) {
-        if (distance(x, y, marker) > dp(24)) {
-            return false;
-        }
-        if (!ocrSelectionGeometry.mapScreenToNormalized(x, y, ocrTapPoint)) {
-            return false;
-        }
-        return ocrTapPoint[0] >= 0f && ocrTapPoint[0] <= 1f
-                && ocrTapPoint[1] >= 0f && ocrTapPoint[1] <= 1f;
-    }
-
-    private void updateOcrSelectionDrag(float x, float y, boolean anchorSide) {
-        final HgramOcrLayout layout = ocrLayout;
-        final HgramOcrSelection selection = ocrSelection;
-        if (layout == null || selection == null || !ocrMatrixValid
-                || !ocrSelectionGeometry.mapScreenToNormalized(x, y, ocrTapPoint)) {
-            return;
-        }
-        final float nx = ocrTapPoint[0];
-        final float ny = ocrTapPoint[1];
-        final float padPx = dp(6);
-        final float padX = padPx / Math.max(0.0001f, ocrSelectionGeometry.screenScaleX());
-        final float padY = padPx / Math.max(0.0001f, ocrSelectionGeometry.screenScaleY());
-        final HgramOcrLayout.Word word = layout.hitWord(nx, ny, padX, padY);
-        if (word != null) {
-            if (anchorSide) {
-                selection.extendAnchorTo(word);
-            } else {
-                selection.extendTo(word);
-            }
-        } else {
-            final HgramOcrLayout.Line line = layout.hitLine(nx, ny, padX, padY);
-            if (line != null) {
-                if (anchorSide) {
-                    selection.extendAnchorToNearest(line, nx);
-                } else {
-                    selection.extendToNearest(line, nx);
+                if (chip && ocrLiquidUi.hitChip(x, y) && ocrReadyResult != null && !isOcrCopyProtected()) {
+                    ocrSelectAtTouch = false;
+                    presentOcrResult(ocrReadyResult);
+                } else if (pressedAction != 0 && pressedAction == ocrLiquidUi.hitAction(x, y)) {
+                    runOcrAction(pressedAction);
                 }
             }
         }
-        ocrSelectedText = selection.text();
-        ocrSelectedPathDirty = true;
-        if (containerView != null) {
-            containerView.invalidate();
+        return true;
+    }
+
+    private static final java.util.regex.Pattern OCR_USERNAME = java.util.regex.Pattern.compile("@[A-Za-z0-9_]{5,32}");
+    private static final java.util.regex.Pattern OCR_PHONE = java.util.regex.Pattern.compile("\\+?[\\d ().-]{7,24}");
+
+    private void onOcrSelectionChanged() {
+        ocrPathsDirty = true;
+        int smart = HgramOcrLiquidUi.SMART_NONE;
+        ocrSmartUri = null;
+        if (!isOcrCopyProtected()) {
+            String text = ocrSelection.text().trim();
+            if (OCR_USERNAME.matcher(text).matches()) {
+                smart = HgramOcrLiquidUi.SMART_USERNAME;
+                ocrSmartUri = Uri.parse("https://t.me/" + text.substring(1));
+            } else if (android.util.Patterns.EMAIL_ADDRESS.matcher(text).matches()) {
+                smart = HgramOcrLiquidUi.SMART_EMAIL;
+                ocrSmartUri = Uri.fromParts("mailto", text, null);
+            } else if (OCR_PHONE.matcher(text).matches()) {
+                String digits = text.replaceAll("[^0-9]", "");
+                if (digits.length() >= 7 && digits.length() <= 15) {
+                    smart = HgramOcrLiquidUi.SMART_PHONE;
+                    ocrSmartUri = Uri.fromParts("tel", text.startsWith("+") ? "+" + digits : digits, null);
+                }
+            } else if (android.util.Patterns.WEB_URL.matcher(text).matches()) {
+                final Uri url = Uri.parse(text.contains("://") ? text : "https://" + text);
+                if (url.getHost() != null && ("https".equalsIgnoreCase(url.getScheme())
+                        || "http".equalsIgnoreCase(url.getScheme()))) {
+                    smart = HgramOcrLiquidUi.SMART_URL;
+                    ocrSmartUri = url;
+                }
+            }
+        }
+        ocrUi().setSmartAction(smart);
+        containerView.invalidate();
+    }
+
+    private final Runnable closeOcrAfterCopy = () -> dismissOcrOverlay();
+
+    private void runOcrAction(int action) {
+        if (isOcrCopyProtected() || ocrSelection == null || !ocrSelection.hasSelection()
+                || activityContext == null) return;
+        String text = ocrSelection.text();
+        if (text.isEmpty()) return;
+        try {
+            switch (action) {
+                case HgramOcrLiquidUi.ACTION_COPY:
+                    ClipboardManager clipboard = (ClipboardManager) activityContext.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard == null) return;
+                    clipboard.setPrimaryClip(ClipData.newPlainText("OCR", text));
+                    ocrCopying = true;
+                    ocrUi().startCopy();
+                    AndroidUtilities.runOnUIThread(closeOcrAfterCopy, HgramOcrLiquidUi.COPY_DURATION_MS);
+                    break;
+                case HgramOcrLiquidUi.ACTION_SELECT_ALL:
+                    ocrSelection.selectAll();
+                    onOcrSelectionChanged();
+                    break;
+                case HgramOcrLiquidUi.ACTION_TRANSLATE:
+                    TranslateAlert2.showAlert(activityContext, null, currentAccount, null,
+                            TranslateAlert2.getToLanguage(), text, null, false, null, null);
+                    break;
+                case HgramOcrLiquidUi.ACTION_SHARE:
+                    Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+                    parentActivity.startActivity(Intent.createChooser(share, null));
+                    break;
+                case HgramOcrLiquidUi.ACTION_SMART:
+                    if (ocrSmartUri == null) return;
+                    String scheme = ocrSmartUri.getScheme();
+                    if ("tel".equals(scheme)) {
+                        parentActivity.startActivity(new Intent(Intent.ACTION_DIAL, ocrSmartUri));
+                    } else if ("mailto".equals(scheme)) {
+                        parentActivity.startActivity(new Intent(Intent.ACTION_SENDTO, ocrSmartUri));
+                    } else {
+                        Browser.openUrl(activityContext, ocrSmartUri);
+                    }
+                    break;
+            }
+        } catch (RuntimeException e) {
+            FileLog.e(e);
         }
     }
 
@@ -22181,29 +22157,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (context != null) {
             Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show();
         }
-    }
-
-    private void showOcrProgress(boolean show) {
-        if (!show) {
-            if (ocrProgressView != null) {
-                if (containerView != null) {
-                    containerView.removeView(ocrProgressView);
-                }
-                ocrProgressView = null;
-            }
-            return;
-        }
-        if (containerView == null || activityContext == null) {
-            return;
-        }
-        if (ocrProgressView == null) {
-            final ProgressBar progressBar = new ProgressBar(activityContext);
-            progressBar.setIndeterminate(true);
-            ocrProgressView = progressBar;
-            containerView.addView(progressBar, LayoutHelper.createFrame(40, 40, Gravity.CENTER));
-        }
-        ocrProgressView.setVisibility(View.VISIBLE);
-        ocrProgressView.bringToFront();
     }
 
     private Context currentOcrContext() {
@@ -22577,7 +22530,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (containerView == null || activityContext == null) {
             return;
         }
-        ocrFullText = text;
         final FrameLayout overlay = new FrameLayout(activityContext);
         overlay.setOnClickListener(v -> dismissOcrOverlay());
 
@@ -22685,23 +22637,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
     }
 
-    private void copyOcrText(String text) {
-        final Context context = activityContext;
-        if (context == null) {
-            return;
-        }
-        // Layout-branch Copy is clipboard-only: no share Intent, ShareAlert or ActionMode.
-        HgramOcrCopy.copy(text, value -> {
-            try {
-                final ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-                if (clipboard != null) {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("OCR", value));
-                }
-            } catch (Throwable ignored) {
-            }
-        });
-    }
-
     private void finishOcrActionMode() {
         final ActionMode mode = ocrActionMode;
         ocrActionMode = null;
@@ -22719,7 +22654,19 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     /** Dismisses the OCR overlay and cancels pending recognition. Returns true if an overlay was shown. */
     public boolean dismissOcrOverlay() {
-        final boolean hadOverlay = isOcrVisible();
+        final boolean hadOverlay = isOcrVisible() || ocrRequested;
+        AndroidUtilities.cancelRunOnUIThread(ocrPrescan);
+        AndroidUtilities.cancelRunOnUIThread(ocrSelectEntry);
+        AndroidUtilities.cancelRunOnUIThread(closeOcrAfterCopy);
+        ocrRequested = false;
+        ocrSelectAtTouch = false;
+        if (ocrLiquidUi != null) ocrLiquidUi.leaveFocus();
+        if (ocrFocusMode) {
+            ocrFocusMode = false;
+            if (ocrRestoreChrome && actionBar != null && isVisible()) {
+                toggleActionBar(true, true, new ActionBarToggleParams().enableTranslationAnimation(true));
+            }
+        }
         final HgramOcrEngine.RequestToken token = ocrRequestToken;
         ocrRequestToken = null;
         ocrRunning = false;
@@ -22733,7 +22680,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             } catch (Throwable ignored) {
             }
         }
-        showOcrProgress(false);
         finishOcrActionMode();
         if (ocrOverlayText != null) {
             try {
@@ -22750,12 +22696,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             ocrOverlay = null;
         }
         ocrLayout = null;
-        ocrFullText = null;
+        ocrLoupeBitmap = null;
         clearOcrSelection();
+        ocrSelection = null;
         ocrHintPath.rewind();
         ocrSelectedPath.rewind();
         ocrHintPathDirty = true;
-        ocrSelectedPathDirty = true;
         ocrMatrixValid = false;
         if (containerView != null) {
             containerView.invalidate();
@@ -22783,7 +22729,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             return false;
         }
         if (ocrLayout != null) {
-            handleOcrTap(e.getX(), e.getY());
+            final long delay = e.getEventTime() - ocrLastDoubleTap;
+            final boolean triple = ocrLastDoubleTap >= 0 && delay >= 0
+                    && delay <= android.view.ViewConfiguration.getDoubleTapTimeout()
+                    && Math.hypot(e.getX() - ocrLastTapX, e.getY() - ocrLastTapY) <= dp(36);
+            ocrLastDoubleTap = -1;
+            handleOcrTap(e.getX(), e.getY(), triple ? 3 : 1, true);
             return true;
         }
         float x = e.getX();
@@ -22917,6 +22868,13 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     @Override
     public boolean onDoubleTap(MotionEvent e) {
+        if (ocrFocusMode) {
+            ocrLastDoubleTap = e.getEventTime();
+            ocrLastTapX = e.getX();
+            ocrLastTapY = e.getY();
+            handleOcrTap(e.getX(), e.getY(), 2, true);
+            return true;
+        }
         if ((videoPlayer != null || photoViewerWebView != null && photoViewerWebView.isControllable()) && videoPlayerControlVisible) {
             long current = getCurrentVideoPosition();
             long total = getVideoDuration();
@@ -22991,7 +22949,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     @Override
     public boolean onDoubleTapEvent(MotionEvent e) {
-        return false;
+        if (!ocrFocusMode) return false;
+        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+            ocrLastDoubleTap = e.getEventTime();
+        }
+        return true;
     }
 
     // video edit start

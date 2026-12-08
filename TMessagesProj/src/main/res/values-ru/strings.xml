@@ -518,6 +518,9 @@
     <string name="HgramOcrLongPressInfo">Долгое нажатие на фото распознаёт текст и открывает режим выделения. Распознавание выполняется на устройстве, интернет не используется.</string>
     <string name="HgramOcrEmpty">Текст не найден</string>
     <string name="HgramOcrFailed">Не удалось распознать текст</string>
+    <string name="HgramOcrCopied">Скопировано</string>
+    <string name="HgramOcrWriteEmail">Написать</string>
+    <string name="HgramOcrOpenUsername">Перейти</string>
     <string name="HgramOcrModelsTitle">Языковые модели</string>
     <string name="HgramOcrModelsDownload">Скачать модели</string>
     <string name="HgramOcrModelsDownloading">Загрузка %1$d%%</string>

@@ -11944,6 +11944,9 @@
     <string name="HgramOcrLongPressInfo">Long press on a photo recognizes text and opens selection mode. Recognition runs on the device; the internet is not used.</string>
     <string name="HgramOcrEmpty">No text found</string>
     <string name="HgramOcrFailed">Failed to recognize text</string>
+    <string name="HgramOcrCopied">Copied</string>
+    <string name="HgramOcrWriteEmail">Email</string>
+    <string name="HgramOcrOpenUsername">Go to</string>
     <string name="HgramOcrModelsTitle">Language models</string>
     <string name="HgramOcrModelsDownload">Download models</string>
     <string name="HgramOcrModelsDownloading">Downloading %1$d%%</string>
