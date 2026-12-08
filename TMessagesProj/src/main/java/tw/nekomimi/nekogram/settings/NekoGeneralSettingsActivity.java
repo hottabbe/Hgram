@@ -402,7 +402,7 @@ private final AbstractConfigCell defaultHlsVideoQualityRow = cellGroup.appendCel
                     return;
                 }
                 if (position == cellGroup.rows.indexOf(pgpAppRow)) {
-                    PopupBuilder builder = new PopupBuilder(view);
+                    PopupBuilder builder = new PopupBuilder(view).useSettingsSheet();
                     builder.setTitle(LocaleController.getString("OpenPGPApp", R.string.OpenPGPApp));
 
                     builder.addSubItem(0, LocaleController.getString("None", R.string.None));
@@ -445,7 +445,7 @@ private final AbstractConfigCell defaultHlsVideoQualityRow = cellGroup.appendCel
                     builder.show();
                 } else if (position == cellGroup.rows.indexOf(translationProviderRow)) {
                     if (!((ConfigCellCustom) a).enabled) return;
-                    PopupBuilder builder = new PopupBuilder(view);
+                    PopupBuilder builder = new PopupBuilder(view).useSettingsSheet();
                     builder.setTitle(LocaleController.getString("TranslationProvider", R.string.TranslationProvider));
                     int currentProvider = NekoConfig.translationProvider.Int();
                     int[] providers = Translator.getProviders();

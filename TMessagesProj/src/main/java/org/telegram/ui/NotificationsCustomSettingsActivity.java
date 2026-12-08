@@ -167,6 +167,11 @@ public class NotificationsCustomSettingsActivity extends BaseFragment implements
     }
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         if (currentType == TYPE_STORIES) {
             if (getNotificationsSettings().contains("EnableAllStories")) {

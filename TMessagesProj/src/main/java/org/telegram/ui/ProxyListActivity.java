@@ -393,6 +393,11 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     }
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
 

@@ -910,6 +910,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(UItem.asCustomShadow(versionView));
     }
 
+    @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
     private void presentSettingFragment(BaseFragment fragment) {
         if (AndroidUtilities.isTablet() && LaunchActivity.instance != null && LaunchActivity.instance.getRightActionBarLayout() != null) {
             final INavigationLayout layout = LaunchActivity.instance.getRightActionBarLayout();

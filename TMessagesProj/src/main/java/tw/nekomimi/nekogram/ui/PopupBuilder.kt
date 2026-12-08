@@ -32,6 +32,13 @@ class PopupBuilder {
 
     var isShowOnTop: Boolean = false
     var isVerticalScrollBarEnabled: Boolean = false
+    private var settingsSheet: Boolean = false
+
+    /** Opt-in for settings screens only; regular chat/menu popups stay centered. */
+    fun useSettingsSheet(): PopupBuilder {
+        settingsSheet = true
+        return this
+    }
 
     @JvmOverloads
     constructor(anchor: View, dialog: Boolean = false, resourcesProvider: Theme.ResourcesProvider? = null) {
@@ -116,6 +123,9 @@ class PopupBuilder {
         }
 
         val builder = AlertDialog.Builder(ctx, resourcesProvider)
+        if (settingsSheet) {
+            builder.asSettingsSheet()
+        }
 
         var dialogTitle = title
         if (dialogTitle.isNullOrEmpty() && anchor is TextSettingsCell) {

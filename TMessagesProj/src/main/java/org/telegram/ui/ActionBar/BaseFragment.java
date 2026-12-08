@@ -963,9 +963,28 @@ public abstract class BaseFragment {
         return showDialog(dialog, false, onDismissListener);
     }
 
+    protected boolean useSettingsDialogSheets() {
+        return false;
+    }
+
+    /** Scoped capability for shared cell/dialog helpers that cannot call a protected method. */
+    public final boolean isSettingsDialogSheetEnabled() {
+        return useSettingsDialogSheets();
+    }
+
+    protected final Dialog showSettingsDialog(Dialog dialog) {
+        if (dialog instanceof AlertDialog) {
+            ((AlertDialog) dialog).asSettingsSheet();
+        }
+        return showDialog(dialog);
+    }
+
     public Dialog showDialog(Dialog dialog, boolean allowInTransition, final Dialog.OnDismissListener onDismissListener) {
         if (dialog == null || parentLayout == null || parentLayout.isTransitionAnimationInProgress() || parentLayout.isSwipeInProgress() || !allowInTransition && parentLayout.checkTransitionAnimation()) {
             return null;
+        }
+        if (dialog instanceof AlertDialog && useSettingsDialogSheets()) {
+            ((AlertDialog) dialog).asSettingsSheet();
         }
         if (sheetsStack != null) {
             for (int i = sheetsStack.size() - 1; i >= 0; --i) {

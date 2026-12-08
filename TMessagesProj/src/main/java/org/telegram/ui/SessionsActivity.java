@@ -158,6 +158,11 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
     }
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
         updateRows();

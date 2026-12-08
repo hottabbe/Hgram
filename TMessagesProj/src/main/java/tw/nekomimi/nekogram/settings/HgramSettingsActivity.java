@@ -1,14 +1,10 @@
 package tw.nekomimi.nekogram.settings;
 
 import android.content.Context;
-import android.os.Build;
 import android.view.View;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.widget.Toast;
 
@@ -20,7 +16,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.Consumer;
 
 import org.telegram.messenger.FlagSecureReason;
 import org.telegram.messenger.AndroidUtilities;
@@ -58,8 +53,6 @@ import xyz.nextalone.nagram.hgram.HgramSummarizerModel;
 import xyz.nextalone.nagram.hgram.HgramVoskModels;
 import xyz.nextalone.nagram.hgram.HgramDownloadThreadsCell;
 import xyz.nextalone.nagram.hgram.HgramHapticCapabilities;
-import xyz.nextalone.nagram.hgram.HgramHapticEffect;
-import xyz.nextalone.nagram.hgram.HgramHapticPreview;
 import xyz.nextalone.nagram.hgram.HgramHapticProfile;
 import xyz.nextalone.nagram.hgram.HgramHaptics;
 import org.telegram.ui.Components.RecyclerListView;
@@ -139,6 +132,8 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     static final int ROW_HAPTIC_BASE = 57;
     static final int TYPE_DOWNLOAD_THREADS = 100;
     static final int TYPE_UPLOAD_THREADS = 101;
+    private static final int TYPE_HAPTIC_MASTER = 102;
+    private static final int TYPE_HAPTIC_EVENT = 103;
     static final int ROW_HEADER_CHAT = 37;
     private static final int ROW_HEADER_NETWORK = 38;
     private static final int ROW_HEADER_RECOGNITION = 39;
@@ -203,7 +198,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 || id == ROW_SIMILAR_POST_DEDUPLICATION || id == ROW_CLEAN_FEED_FILTER || id == ROW_AUTO_LOUDNESS
                 || id == ROW_OFFLINE_TRANSCRIPTION || id == ROW_ALLOW_SCREENSHOTS
                 || id == ROW_FAST_HANDOVER || id == ROW_NOTIFICATION_DEBOUNCE || id == ROW_FRAME_THROTTLING
-                || id == ROW_HAPTIC_TOGGLE || id == ROW_SUMMARIZER_ENABLE || id == ROW_EXIF_CLEAN
+                || id == ROW_SUMMARIZER_ENABLE || id == ROW_EXIF_CLEAN
                 || id == ROW_OCR_LONG_PRESS || id == ROW_HIGH_REFRESH_BOOST;
     }
 
@@ -221,7 +216,6 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             case ROW_ALLOW_SCREENSHOTS: title = R.string.HgramAllowScreenshots; description = R.string.HgramAllowScreenshotsInfo; checked = HgramConfig.isAllowScreenshotsEnabled(); break;
             case ROW_FAST_HANDOVER: title = R.string.HgramFastNetworkHandover; description = R.string.HgramFastHandoverInfo; checked = HgramConfig.isFastNetworkHandoverEnabled(); break;
             case ROW_NOTIFICATION_DEBOUNCE: title = R.string.HgramNotificationDebounce; description = R.string.HgramNotificationDebounceInfo; checked = HgramConfig.isSmartNotificationDebounceEnabled(); break;
-            case ROW_HAPTIC_TOGGLE: title = R.string.HgramHapticEnabled; description = R.string.HgramHapticEnabledInfo; checked = HgramConfig.isHapticEnabled(); break;
             case ROW_HIGH_REFRESH_BOOST: title = R.string.HgramHighRefreshBoost; description = R.string.HgramHighRefreshBoostInfo; checked = HgramConfig.isHighRefreshBoostEnabled(); break;
             case ROW_SUMMARIZER_ENABLE: title = R.string.HgramSummarizerEnable; description = R.string.HgramSummarizerEnableInfo; checked = HgramConfig.isSummarizerEnabled(); break;
             case ROW_EXIF_CLEAN: title = R.string.HgramExifCleanTitle; description = R.string.HgramExifCleanInfo; checked = HgramConfig.isExifCleanupEnabled(); break;
@@ -322,12 +316,6 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 FlagSecureReason.refresh(LaunchActivity.instance.getWindow());
             }
             ((TextCheckCell) view).setChecked(enabled);
-        } else if (position == ROW_HAPTIC_TOGGLE) {
-            boolean enabled = !HgramConfig.isHapticEnabled();
-            HgramConfig.setHapticEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
-            notifyRow(ROW_HAPTIC_TOGGLE);
-            for (int i = 0; i < 15; i++) notifyRow(ROW_HAPTIC_BASE + i);
         } else if (position == ROW_HIGH_REFRESH_BOOST) {
             boolean enabled = !HgramConfig.isHighRefreshBoostEnabled();
             HgramConfig.setHighRefreshBoostEnabled(enabled);
@@ -337,11 +325,8 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 org.telegram.messenger.AndroidUtilities.setPreferredMaxRefreshRate(
                         LaunchActivity.instance.getWindow());
             }
-        } else if (position >= ROW_HAPTIC_BASE && position < ROW_HAPTIC_BASE + 15) {
-            if (!HgramHapticCapabilities.detect(getParentActivity()).canConfigureProfiles()) {
-                return;
-            }
-            showHapticDialog(HgramHapticProfile.PLACES[position - ROW_HAPTIC_BASE]);
+        } else if (isHapticEvent(position)) {
+            showTactileStudio(position);
         } else if (position == ROW_SUMMARIZER_ENABLE) {
             HgramConfig.setSummarizerEnabled(!HgramConfig.isSummarizerEnabled());
             ((TextCheckCell) view).setChecked(HgramConfig.isSummarizerEnabled());
@@ -627,6 +612,8 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         }
         if (row == ROW_DOWNLOAD_THREADS) return TYPE_DOWNLOAD_THREADS;
         if (row == ROW_UPLOAD_THREADS) return TYPE_UPLOAD_THREADS;
+        if (row == ROW_HAPTIC_TOGGLE) return TYPE_HAPTIC_MASTER;
+        if (isHapticEvent(row)) return TYPE_HAPTIC_EVENT;
         if (isToggle(row)) return TYPE_CHECK;
         return TYPE_SETTINGS;
     }
@@ -714,7 +701,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             case ROW_HAPTIC_TOGGLE: return LocaleController.getString(R.string.HgramHapticEnabled);
             case ROW_HIGH_REFRESH_BOOST: return LocaleController.getString(R.string.HgramHighRefreshBoost);
             default:
-                if (row >= ROW_HAPTIC_BASE && row < ROW_HAPTIC_BASE + 15) {
+                if (isHapticEvent(row)) {
                     return LocaleController.getString(hapticPlaceTitle(row - ROW_HAPTIC_BASE));
                 }
                 return "";
@@ -734,7 +721,6 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             case ROW_FAST_HANDOVER: return R.string.HgramFastHandoverInfo;
             case ROW_NOTIFICATION_DEBOUNCE: return R.string.HgramNotificationDebounceInfo;
             case ROW_FRAME_THROTTLING: return R.string.HgramFrameThrottlingInfo;
-            case ROW_HAPTIC_TOGGLE: return R.string.HgramHapticEnabledInfo;
             case ROW_HIGH_REFRESH_BOOST: return R.string.HgramHighRefreshBoostInfo;
             case ROW_EXIF_CLEAN: return R.string.HgramExifCleanInfo;
             case ROW_OCR_LONG_PRESS: return R.string.HgramOcrLongPressInfo;
@@ -775,10 +761,16 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             }
             case ROW_DOWNLOAD_THREADS: return String.valueOf(HgramConfig.getDownloadThreads());
             case ROW_UPLOAD_THREADS: return String.valueOf(HgramConfig.getUploadThreads());
-            case ROW_HAPTIC_TOGGLE: return HgramConfig.isHapticEnabled() ? "" : LocaleController.getString(R.string.HgramHapticDisabled);
+            case ROW_HAPTIC_TOGGLE:
+                return LocaleController.getString(R.string.HgramHapticEnabledInfo) + " "
+                        + LocaleController.getString(HgramHapticSettingsCells.presetLabel(HgramHapticProfile.PRESET_GENTLE)) + " "
+                        + LocaleController.getString(HgramHapticSettingsCells.presetLabel(HgramHapticProfile.PRESET_BALANCED)) + " "
+                        + LocaleController.getString(HgramHapticSettingsCells.presetLabel(HgramHapticProfile.PRESET_SHARP)) + " "
+                        + LocaleController.getString(HgramHapticSettingsCells.presetLabel(HgramHapticProfile.PRESET_CUSTOM));
             default:
-                if (row >= ROW_HAPTIC_BASE && row < ROW_HAPTIC_BASE + 15) {
-                    return HgramHapticProfile.of(HgramHapticProfile.PLACES[row - ROW_HAPTIC_BASE]).summary();
+                if (isHapticEvent(row)) {
+                    String place = HgramHapticProfile.PLACES[row - ROW_HAPTIC_BASE];
+                    return HgramTactileStudio.summary(place, HgramHapticProfile.of(place)).toString();
                 }
                 return "";
         }
@@ -803,11 +795,14 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     @Override
     protected boolean onItemLongClick(View view, int position, float x, float y) {
-        final int row = rowAt(position);
+        return showSettingsRowHint(view, rowAt(position));
+    }
+
+    private boolean showSettingsRowHint(View view, int row) {
         if (row == ROW_SEARCH_EMPTY || isHeaderRow(row)) {
             return false;
         }
-        if (row >= ROW_HAPTIC_BASE && row < ROW_HAPTIC_BASE + 15
+        if (isHapticEvent(row)
                 && !HgramHapticCapabilities.detect(getParentActivity()).canConfigureProfiles()) {
             return false;
         }
@@ -817,7 +812,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             return false;
         }
         HgramHaptics.play(view, HgramHapticProfile.PLACE_LONG_PRESS);
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(title)
                 .setMessage(LocaleController.getString(hint))
                 .setPositiveButton(LocaleController.getString(R.string.OK), null)
@@ -836,8 +831,12 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             R.string.HgramHapticMiniApps
     };
 
+    private static boolean isHapticEvent(int row) {
+        return row >= ROW_HAPTIC_BASE && row < ROW_HAPTIC_BASE + HgramHapticProfile.PLACES.length;
+    }
+
     private int hapticPlaceTitle(int index) {
-        return index >= 0 && index < HAPTIC_TITLES.length ? HAPTIC_TITLES[index] : R.string.HgramHapticEnabled;
+        return HAPTIC_TITLES[index];
     }
 
     private void showSummarizerTriggerDialog() {
@@ -906,7 +905,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         container.addView(toggle, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        AlertDialog dialog = new AlertDialog.Builder(getParentActivity())
+        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramSummarizerKey))
                 .setView(container)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
@@ -936,7 +935,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                         xyz.nextalone.nagram.hgram.HgramSummarizer.MAX_SYSTEM_PROMPT_CHARS)});
         input.setText(HgramConfig.getSummarizerSystemPrompt());
         styleDialogInput(input);
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramSummarizerPrompt))
                 .setView(input)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
@@ -1027,162 +1026,71 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 });
     }
 
-    private void showHapticDialog(String place) {
+    private void showTactileStudio(int row) {
         if (getParentActivity() == null) return;
-        final HgramHapticCapabilities capabilities = HgramHapticCapabilities.detect(getParentActivity());
-        if (!capabilities.hasVibrator) {
+        final int index = row - ROW_HAPTIC_BASE;
+        if (index < 0 || index >= HgramHapticProfile.PLACES.length) return;
+        if (!HgramHapticCapabilities.detect(getParentActivity()).canConfigureProfiles()) {
             Toast.makeText(getParentActivity(), R.string.HgramHapticUnavailable, Toast.LENGTH_SHORT).show();
             return;
         }
-        final HgramHapticProfile initial = HgramHapticProfile.of(place);
-        final int index = java.util.Arrays.asList(HgramHapticProfile.PLACES).indexOf(place);
-        final HgramHapticEffect[] effect = {
-                initial.effect != null ? initial.effect : HgramHapticEffect.AUTO
-        };
-        final HgramSubmenuDialog.Builder builder =
-                new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
-                        .title(LocaleController.getString(hapticPlaceTitle(index)));
-        if (!capabilities.systemHapticsEnabled) {
-            builder.message(LocaleController.getString(R.string.HgramHapticSystemOff));
-        }
-        final HgramSubmenuDialog.ValueRow[] typeHolder = new HgramSubmenuDialog.ValueRow[1];
-        typeHolder[0] = builder.choiceRow(
-                LocaleController.getString(R.string.HgramHapticType),
-                hapticEffectName(effect[0]),
-                () -> showHapticEffectPicker(effect, typeHolder[0]));
-        final HgramSubmenuDialog.SliderRow intensity = builder.slider(
-                LocaleController.getString(R.string.HgramHapticStrength),
-                capabilities.showIntensity() ? capabilities.intensityHint() : null,
-                HgramHapticProfile.MIN_INTENSITY, 255, 1, initial.intensity,
-                value -> Math.round(value / 255f * 100f) + "%");
-        intensity.setVisible(capabilities.showIntensity());
-        final HgramSubmenuDialog.SliderRow duration = builder.slider(
-                LocaleController.getString(R.string.HgramHapticDuration), null,
-                10, 300, 5, initial.durationMs, value -> value + " ms");
-        final HgramSubmenuDialog.SliderRow pattern = builder.slider(
-                LocaleController.getString(R.string.HgramHapticRepeats), null,
-                0, 2, 1, initial.pattern, value -> String.valueOf(value + 1));
-        pattern.setVisible(capabilities.showPattern());
-        final HgramSubmenuDialog.SliderRow gap = builder.slider(
-                LocaleController.getString(R.string.HgramHapticGap), null,
-                20, 200, 10, initial.gapMs, value -> value + " ms");
-        gap.setVisible(capabilities.showPattern());
-        pattern.setOnValueChanged(value -> gap.setEnabled(value > 0));
-        gap.setEnabled(initial.pattern > 0);
-
-        final HgramHapticPreview preview = new HgramHapticPreview();
-        final HgramHapticProfile[] current = new HgramHapticProfile[1];
-        final Runnable refreshCurrent = () -> current[0] = new HgramHapticProfile(
-                intensity.getValue(), duration.getValue(), pattern.getValue(), gap.getValue(),
-                effect[0]);
-        final Runnable playPreview = () -> {
-            if (getParentActivity() == null) return;
-            refreshCurrent.run();
-            HgramHaptics.preview(getParentActivity(), current[0]);
-        };
-        final Consumer<HgramHapticProfile> playSnapshot = p -> {
-            if (getParentActivity() != null) {
-                HgramHaptics.preview(getParentActivity(), p);
-            }
-        };
-        intensity.setOnStartTracking(() -> {
-            refreshCurrent.run();
-            preview.beginTracking(current[0]);
-        });
-        intensity.setOnStopTracking(() -> {
-            refreshCurrent.run();
-            preview.release(current[0], playSnapshot);
-        });
-        duration.setOnStartTracking(() -> {
-            refreshCurrent.run();
-            preview.beginTracking(current[0]);
-        });
-        duration.setOnStopTracking(() -> {
-            refreshCurrent.run();
-            preview.release(current[0], playSnapshot);
-        });
-        pattern.setOnStartTracking(() -> {
-            refreshCurrent.run();
-            preview.beginTracking(current[0]);
-        });
-        pattern.setOnStopTracking(() -> {
-            refreshCurrent.run();
-            preview.release(current[0], playSnapshot);
-        });
-        gap.setOnStartTracking(() -> {
-            refreshCurrent.run();
-            preview.beginTracking(current[0]);
-        });
-        gap.setOnStopTracking(() -> {
-            refreshCurrent.run();
-            preview.release(current[0], playSnapshot);
-        });
-
-        builder.footerButton(LocaleController.getString(R.string.HgramHapticPreview), () -> {
-            playPreview.run();
-            Toast.makeText(getParentActivity(), HgramHaptics.lastPath(), Toast.LENGTH_SHORT).show();
-        });
-        builder.footerButton(LocaleController.getString(R.string.HgramHapticReset), () -> {
-            preview.reset();
-            HgramHapticProfile defaults = HgramHapticProfile.defaults(place);
-            intensity.setValue(defaults.intensity, false);
-            duration.setValue(defaults.durationMs, false);
-            pattern.setValue(defaults.pattern, false);
-            gap.setValue(defaults.gapMs, false);
-            gap.setEnabled(defaults.pattern > 0);
-            effect[0] = HgramHapticEffect.AUTO;
-            if (typeHolder[0] != null) {
-                typeHolder[0].setValueText(LocaleController.getString(R.string.HgramHapticTypeAuto));
-            }
-        });
-        builder.footerButton(LocaleController.getString(R.string.Close), null, true);
-        builder.footerButton(LocaleController.getString(R.string.HgramHapticSave), () -> {
-            new HgramHapticProfile(intensity.getValue(), duration.getValue(),
-                    pattern.getValue(), gap.getValue(), effect[0]).save(place);
-            if (index >= 0) notifyRow(ROW_HAPTIC_BASE + index);
-        }, true);
-        builder.onDismiss(preview::cancel);
-        builder.show();
+        final String place = HgramHapticProfile.PLACES[index];
+        showDialog(HgramTactileStudio.create(getParentActivity(), resourcesProvider, place,
+                LocaleController.getString(hapticPlaceTitle(index)), () -> {
+                    notifyHapticRows();
+                    invalidateSearchTextCache();
+                }));
     }
 
-    private static final HgramHapticEffect[] HAPTIC_EFFECTS = {
-            HgramHapticEffect.AUTO,
-            HgramHapticEffect.TICK,
-            HgramHapticEffect.CLICK,
-            HgramHapticEffect.THUD,
-            HgramHapticEffect.POP,
-            HgramHapticEffect.RISE,
-            HgramHapticEffect.FALL,
-            HgramHapticEffect.SPIN
-    };
-
-    private static CharSequence hapticEffectName(HgramHapticEffect effect) {
-        final HgramHapticEffect value = effect == null ? HgramHapticEffect.AUTO : effect;
-        return LocaleController.getString(value.localizedNameRes());
+    private String hapticMasterSubtitle() {
+        return LocaleController.getString(HgramConfig.isHapticEnabled()
+                ? R.string.HgramHapticEnabledInfo : R.string.HgramHapticDisabled);
     }
 
-    private void showHapticEffectPicker(HgramHapticEffect[] holder, HgramSubmenuDialog.ValueRow row) {
-        if (getParentActivity() == null) return;
-        final CharSequence[] names = new CharSequence[HAPTIC_EFFECTS.length];
-        for (int i = 0; i < HAPTIC_EFFECTS.length; i++) {
-            names[i] = hapticEffectName(HAPTIC_EFFECTS[i]);
+    private void toggleHapticMaster(HgramHapticSettingsCells.Master cell) {
+        final boolean enabled = !HgramConfig.isHapticEnabled();
+        HgramConfig.setHapticEnabled(enabled);
+        cell.setChecked(enabled);
+        cell.bind(enabled, HgramHapticProfile.getGlobalPreset(), hapticMasterSubtitle());
+        notifyHapticRows();
+        invalidateSearchTextCache();
+    }
+
+    private void selectHapticPreset(HgramHapticSettingsCells.Master cell, int preset) {
+        if (preset == HgramHapticProfile.getGlobalPreset()) return;
+        HgramHapticProfile.setGlobalPreset(preset);
+        cell.bind(HgramConfig.isHapticEnabled(), preset, hapticMasterSubtitle());
+        notifyHapticRows();
+        invalidateSearchTextCache();
+        if (HgramConfig.isHapticEnabled()) {
+            HgramHaptics.play(cell, HgramHapticProfile.PLACE_TOGGLES);
         }
-        new AlertDialog.Builder(getParentActivity())
-                .setTitle(LocaleController.getString(R.string.HgramHapticType))
-                .setItems(names, (dialog, which) -> {
-                    if (which < 0 || which >= HAPTIC_EFFECTS.length) return;
-                    holder[0] = HAPTIC_EFFECTS[which];
-                    if (row != null) {
-                        row.setValueText(hapticEffectName(holder[0]));
-                    }
-                    if (Build.VERSION.SDK_INT < 31 && holder[0] != HgramHapticEffect.AUTO
-                            && getParentActivity() != null) {
-                        Toast.makeText(getParentActivity(), R.string.HgramHapticTypeUnavailable,
-                                Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
-                .show();
+    }
+
+    private void notifyHapticRows() {
+        notifyRow(ROW_HAPTIC_TOGGLE);
+        for (int i = 0; i < HgramHapticProfile.PLACES.length; i++) {
+            notifyRow(ROW_HAPTIC_BASE + i);
+        }
+    }
+
+    @Override
+    public View createView(Context context) {
+        View view = super.createView(context);
+        if (listView != null) {
+            // Content may scroll under the navigation bar, but the last row must stay above it.
+            listView.setClipToPadding(false);
+            listView.setPadding(0, 0, 0, AndroidUtilities.dp(8));
+        }
+        return view;
+    }
+
+    @Override
+    public void onInsets(int left, int top, int right, int bottom) {
+        if (listView != null) {
+            // The action bar floats over the list: the first row starts below it, still scrollable.
+            listView.setPadding(0, top + ActionBar.getCurrentActionBarHeight(), 0, bottom + AndroidUtilities.dp(8));
+        }
     }
 
     @Override
@@ -1213,7 +1121,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             setStroke(AndroidUtilities.dp(1), 0x22808080);
         }});
         input.setText(HgramConfig.getCustomFeedKeywords());
-        AlertDialog dialog = new AlertDialog.Builder(getParentActivity())
+        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramFeedKeywords))
                 .setMessage(LocaleController.getString(R.string.HgramFeedKeywordsHint))
                 .setView(input)
@@ -1244,6 +1152,18 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             if (viewType == TYPE_UPLOAD_THREADS) {
                 return new RecyclerListView.Holder(new HgramDownloadThreadsCell(parent.getContext(), resourcesProvider, true));
             }
+            if (viewType == TYPE_HAPTIC_MASTER) {
+                final HgramHapticSettingsCells.Master[] master = new HgramHapticSettingsCells.Master[1];
+                master[0] = new HgramHapticSettingsCells.Master(parent.getContext(), resourcesProvider,
+                        view -> toggleHapticMaster(master[0]),
+                        view -> showSettingsRowHint(view, ROW_HAPTIC_TOGGLE),
+                        preset -> selectHapticPreset(master[0], preset));
+                return new RecyclerListView.Holder(master[0]);
+            }
+            if (viewType == TYPE_HAPTIC_EVENT) {
+                return new RecyclerListView.Holder(
+                        new HgramHapticSettingsCells.Event(parent.getContext(), resourcesProvider));
+            }
             RecyclerView.ViewHolder holder = super.onCreateViewHolder(parent, viewType);
             if (holder.itemView instanceof HeaderCell) {
                 // Headers are labels, not rounded section cards. Keeping them out of
@@ -1271,19 +1191,32 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 bindToggle((TextCheckCell) holder.itemView, position, divider);
                 return;
             }
-            if (position >= ROW_HAPTIC_BASE && position < ROW_HAPTIC_BASE + 15) {
-                final String place = HgramHapticProfile.PLACES[position - ROW_HAPTIC_BASE];
-                final boolean canConfigure =
-                        HgramHapticCapabilities.detect(getParentActivity()).canConfigureProfiles();
-                final TextSettingsCell cell = (TextSettingsCell) holder.itemView;
-                cell.setTextAndValue(
-                        LocaleController.getString(hapticPlaceTitle(position - ROW_HAPTIC_BASE)),
-                        HgramHaptics.isEnabled()
-                                ? HgramHapticProfile.of(place).summary()
+            if (position == ROW_HAPTIC_TOGGLE) {
+                ((HgramHapticSettingsCells.Master) holder.itemView).bind(
+                        HgramConfig.isHapticEnabled(), HgramHapticProfile.getGlobalPreset(),
+                        hapticMasterSubtitle());
+                return;
+            }
+            if (isHapticEvent(position)) {
+                final int row = position;
+                final int index = row - ROW_HAPTIC_BASE;
+                final String place = HgramHapticProfile.PLACES[index];
+                final HgramHapticCapabilities capabilities =
+                        HgramHapticCapabilities.detect(getParentActivity());
+                final HgramHapticProfile profile = HgramHapticProfile.of(place);
+                final boolean hapticsOn = HgramHaptics.isEnabled();
+                final boolean first = row == 0 || !isHapticEvent(rowAt(row - 1));
+                final boolean last = row + 1 >= visibleRows.length || !isHapticEvent(rowAt(row + 1));
+                ((HgramHapticSettingsCells.Event) holder.itemView).bind(place,
+                        LocaleController.getString(hapticPlaceTitle(index)), profile,
+                        hapticsOn ? HgramTactileStudio.summary(place, profile)
                                 : LocaleController.getString(R.string.HgramHapticDisabled),
-                        divider);
-                cell.setCanDisable(true);
-                cell.setEnabled(canConfigure);
+                        capabilities.canConfigureProfiles(),
+                        hapticsOn && capabilities.canConfigureProfiles()
+                                && capabilities.systemHapticsEnabled,
+                        first, last,
+                        view -> showTactileStudio(row),
+                        view -> showSettingsRowHint(view, row));
                 return;
             }
             switch (position) {
@@ -1980,7 +1913,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     private void showResetHgramSettingsDialog() {
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramResetSettingsTitle))
                 .setMessage(LocaleController.getString(R.string.HgramResetSettingsMessage))
                 .setPositiveButton(LocaleController.getString(R.string.HgramResetSettings), (dialog, which) -> {
@@ -2003,7 +1936,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramExifClearPrepared))
                 .setMessage(LocaleController.getString(R.string.HgramExifClearPreparedInfo))
                 .setPositiveButton(LocaleController.getString(R.string.Delete), (dialog, which) ->
@@ -2096,7 +2029,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 voskLanguageName(HgramVoskModels.LANG_RU) + " (" + HgramVoskModels.sizeMb(HgramVoskModels.LANG_RU) + " MB): " + voskModelStatus(HgramVoskModels.LANG_RU),
                 voskLanguageName(HgramVoskModels.LANG_EN) + " (" + HgramVoskModels.sizeMb(HgramVoskModels.LANG_EN) + " MB): " + voskModelStatus(HgramVoskModels.LANG_EN)
         };
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramVoskModels))
                 .setItems(items, (dialog, which) -> toggleVoskModel(which == 0 ? HgramVoskModels.LANG_RU : HgramVoskModels.LANG_EN))
                 .show();
@@ -2105,7 +2038,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     private void toggleVoskModel(String lang) {
         if (HgramVoskModels.downloadProgress(lang) >= 0) return;
         if (HgramVoskModels.isInstalled(lang)) {
-            new AlertDialog.Builder(getParentActivity())
+            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                     .setTitle(voskLanguageName(lang))
                     .setMessage(LocaleController.getString(R.string.HgramModelDeleteConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramModelDelete), (dialog, which) -> {
@@ -2117,7 +2050,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(voskLanguageName(lang))
                 .setMessage(LocaleController.formatString(R.string.HgramModelDownloadConfirm, HgramVoskModels.sizeMb(lang)))
                 .setPositiveButton(LocaleController.getString(R.string.HgramModelDownload), (dialog, which) -> startVoskDownload(lang))
@@ -2136,7 +2069,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     private void toggleSherpaModel() {
         if (HgramSherpaRecognizer.downloadProgress() >= 0) return;
         if (HgramSherpaRecognizer.isInstalled()) {
-            new AlertDialog.Builder(getParentActivity())
+            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramSherpaModel))
                     .setMessage(LocaleController.getString(R.string.HgramModelDeleteConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramModelDelete), (dialog, which) -> {
@@ -2148,7 +2081,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramSherpaModel))
                 .setMessage(LocaleController.formatString(R.string.HgramModelDownloadConfirm, 300))
                 .setPositiveButton(LocaleController.getString(R.string.HgramModelDownload), (dialog, which) -> startSherpaDownload())
@@ -2165,7 +2098,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private void toggleGigaAmModel() {
         if (HgramGigaAmRecognizer.downloadProgress() >= 0) {
-            new AlertDialog.Builder(getParentActivity())
+            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramGigaAmModel))
                     .setMessage(LocaleController.getString(R.string.HgramGigaAmCancelConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramGigaAmCancelAction), (dialog, which) -> HgramGigaAmRecognizer.cancelDownload())
@@ -2174,7 +2107,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             return;
         }
         if (HgramGigaAmRecognizer.isInstalled()) {
-            new AlertDialog.Builder(getParentActivity())
+            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramGigaAmModel))
                     .setMessage(LocaleController.getString(R.string.HgramModelDeleteConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramModelDelete), (dialog, which) -> {
@@ -2186,7 +2119,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramGigaAmModel))
                 .setMessage(LocaleController.formatString(R.string.HgramGigaAmDownloadConfirm, (int) (HgramGigaAmRecognizer.TOTAL_SIZE_BYTES / (1024 * 1024))))
                 .setPositiveButton(LocaleController.getString(R.string.HgramModelDownload), (dialog, which) -> startGigaAmDownload())
@@ -2248,7 +2181,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         final boolean downloading = (activeJobId != 0 && HgramOcrModels.isJobActive(activeJobId))
                 || HgramOcrModels.progress() >= 0;
         if (downloading) {
-            new AlertDialog.Builder(getParentActivity())
+            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramOcrModelsTitle))
                     .setMessage(LocaleController.getString(R.string.HgramOcrCancelConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramOcrCancel),
@@ -2263,7 +2196,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             return;
         }
         if (HgramOcrModels.hasPartialFiles(context)) {
-            new AlertDialog.Builder(getParentActivity())
+            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramOcrModelsTitle))
                     .setMessage(LocaleController.formatString(R.string.HgramOcrNeedModelsText, ocrModelsSizeLabel()))
                     .setPositiveButton(LocaleController.getString(R.string.HgramOcrModelsDownload),
@@ -2274,7 +2207,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramOcrModelsTitle))
                 .setMessage(LocaleController.formatString(R.string.HgramOcrNeedModelsText, ocrModelsSizeLabel()))
                 .setPositiveButton(LocaleController.getString(R.string.HgramOcrModelsDownload), (dialog, which) -> startOcrModelsDownload())
@@ -2286,7 +2219,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         if (getParentActivity() == null) {
             return;
         }
-        new AlertDialog.Builder(getParentActivity())
+        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramOcrModelsTitle))
                 .setMessage(LocaleController.getString(partial
                         ? R.string.HgramOcrModelsDeletePartialConfirm : R.string.HgramModelDeleteConfirm))

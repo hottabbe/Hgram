@@ -273,7 +273,7 @@ public class NekoLLMSettingsActivity extends BaseNekoXSettingsActivity {
                         return;
                     }
 
-                    PopupBuilder modelBuilder = new PopupBuilder(context);
+                    PopupBuilder modelBuilder = new PopupBuilder(context).useSettingsSheet();
                     modelBuilder.setTitle(LocaleController.getString("LLMSelectModel", R.string.LLMSelectModel));
                     String[] modelArray = models.toArray(new String[0]);
                     ConfigItem modelConfig = getModelConfigForProvider(provider);

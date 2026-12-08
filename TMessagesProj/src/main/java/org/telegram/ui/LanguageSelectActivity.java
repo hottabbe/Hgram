@@ -86,6 +86,11 @@ public class LanguageSelectActivity extends BaseFragment implements Notification
     private int translateSettingsBackgroundHeight;
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         fillLanguages();
         LocaleController.getInstance().loadRemoteLanguages(currentAccount, false);

@@ -623,6 +623,11 @@ public class FiltersSetupActivity extends BaseFragment implements NotificationCe
     }
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         updateRows(false);
         getMessagesController().loadRemoteFilters(true);

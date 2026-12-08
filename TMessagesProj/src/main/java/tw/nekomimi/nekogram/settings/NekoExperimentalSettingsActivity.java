@@ -259,7 +259,7 @@ public class NekoExperimentalSettingsActivity extends BaseNekoXSettingsActivity 
                         }
                     }));
                 } else if (position == cellGroup.rows.indexOf(customAudioBitrateRow)) {
-                    PopupBuilder builder = new PopupBuilder(view);
+                    PopupBuilder builder = new PopupBuilder(view).useSettingsSheet();
                     int currentBitrate = NekoConfig.customAudioBitrate.Int();
                     int selected = 0;
                     if (currentBitrate == 64) selected = 1;

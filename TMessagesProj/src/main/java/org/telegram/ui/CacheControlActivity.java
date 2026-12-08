@@ -370,6 +370,11 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
     }
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
         canceled = false;

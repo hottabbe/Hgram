@@ -71,7 +71,6 @@ public final class HgramHapticPreview {
 
     private static String stateOf(HgramHapticProfile p) {
         if (p == null) return "";
-        return p.intensity + "," + p.durationMs + "," + p.pattern + "," + p.gapMs + ","
-                + (p.effect == null ? HgramHapticEffect.AUTO : p.effect).name();
+        return p.encoded();
     }
 }

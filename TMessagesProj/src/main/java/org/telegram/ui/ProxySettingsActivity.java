@@ -204,6 +204,11 @@ public class ProxySettingsActivity extends BaseFragment {
     }
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public View createView(Context context) {
         setHasOwnBackground(true);
         simpleActionBar.setTitle(LocaleController.getString(R.string.ProxyDetails));

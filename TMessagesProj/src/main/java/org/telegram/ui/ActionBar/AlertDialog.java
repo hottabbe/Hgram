@@ -376,12 +376,38 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     }
 
     private long shownAt;
+    private SettingsAlertSheet settingsSheet;
+    private boolean settingsSheetRequested;
+    private boolean settingsSheetExcluded;
+    private boolean sheetCancelable = true;
+    // Sheets behave like every other Telegram bottom sheet: tapping the backdrop cancels.
+    // Callers can still opt out with setCanceledOnTouchOutside(false) / setCancelable(false).
+    private boolean sheetCanceledOnTouchOutside = true;
+
+    /** Select presentation before the first show, without changing the dialog returned to callers. */
+    public AlertDialog asSettingsSheet() {
+        settingsSheetRequested = true;
+        return this;
+    }
+
+    public AlertDialog keepCentered() {
+        settingsSheetExcluded = true;
+        return this;
+    }
 
     @Override
     public void show() {
         if (!AndroidUtilities.isSafeToShow(getContext())) return;
+        final boolean wasShowing = isShowing();
+        final boolean wasDismissed = dismissed;
         dismissed = false;
+        if (settingsSheet != null && !wasShowing && wasDismissed) {
+            NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
+        }
         super.show();
+        if (settingsSheet != null && !wasShowing) {
+            settingsSheet.open();
+        }
         if (progressViewContainer != null && progressViewStyle == ALERT_TYPE_SPINNER) {
             progressViewContainer.setScaleX(0);
             progressViewContainer.setScaleY(0);
@@ -519,7 +545,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     }
 
                     availableHeight -= layoutParams.bottomMargin + layoutParams.topMargin;
-                    contentScrollView.measure(childFullWidthMeasureSpec, MeasureSpec.makeMeasureSpec(availableHeight, MeasureSpec.AT_MOST));
+                    final int scrollHeight = settingsSheet != null ? Math.max(0, availableHeight) : availableHeight;
+                    contentScrollView.measure(childFullWidthMeasureSpec, MeasureSpec.makeMeasureSpec(scrollHeight, MeasureSpec.AT_MOST));
                     availableHeight -= contentScrollView.getMeasuredHeight();
                 } else {
                     if (progressViewContainer != null) {
@@ -547,7 +574,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 setMeasuredDimension(width, maxContentHeight - availableHeight + getPaddingTop() + getPaddingBottom() - (topAnimationIsNew ? dp(8) : 0));
                 inLayout = false;
 
-                if (lastScreenWidth != AndroidUtilities.displaySize.x) {
+                if (settingsSheet == null && lastScreenWidth != AndroidUtilities.displaySize.x) {
                     AndroidUtilities.runOnUIThread(() -> {
                         lastScreenWidth = AndroidUtilities.displaySize.x;
                         final int calculatedWidth = AndroidUtilities.displaySize.x - dp(56);
@@ -768,6 +795,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     }
                 }
             }
+            if (settingsSheet != null) {
+                settingsSheet.updateColors(backgroundColor, getThemedColor(Theme.key_dialogTextGray3));
+            }
             if (lineProgressView != null) {
                 lineProgressView.setProgressColor(getThemedColor(Theme.key_dialogLineProgress));
                 lineProgressView.setBackColor(getThemedColor(Theme.key_dialogLineProgressBackground));
@@ -800,7 +830,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     protected View inflateContent(boolean setContent) {
         containerView = new AlertDialogView(getContext());
         containerView.setOrientation(LinearLayout.VERTICAL);
-        if ((blurredBackground || progressViewStyle == ALERT_TYPE_SPINNER) && progressViewStyle != ALERT_TYPE_LOADING) {
+        if (settingsSheet != null) {
+            drawBackground = false;
+        } else if ((blurredBackground || progressViewStyle == ALERT_TYPE_SPINNER) && progressViewStyle != ALERT_TYPE_LOADING) {
             containerView.setBackground(null);
             containerView.setPadding(0, 0, 0, 0);
             if (blurredBackground && !blurredNativeBackground) {
@@ -846,7 +878,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             rootView = fullscreenContainerView;
         }
         if (setContent) {
-            if (needStarsBalance) {
+            if (settingsSheet != null) {
+                settingsSheet.setAlertContent(rootView, customWidth);
+                settingsSheet.updateColors(backgroundColor, getThemedColor(Theme.key_dialogTextGray3));
+                setContentView(settingsSheet);
+                rootView = settingsSheet;
+            } else if (needStarsBalance) {
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
                 lp.gravity = Gravity.FILL;
                 setContentView(rootView, lp);
@@ -926,7 +963,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
             titleTextView.setTypeface(AndroidUtilities.bold());
             titleTextView.setGravity((topAnimationIsNew ? Gravity.CENTER_HORIZONTAL : LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
-            titleContainer.addView(titleTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (topAnimationIsNew ? Gravity.CENTER_HORIZONTAL : LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, 0, 19, 0, topAnimationIsNew ? 4 : (subtitle != null ? 2 : (items != null ? 14 : 10))));
+            titleContainer.addView(titleTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (topAnimationIsNew ? Gravity.CENTER_HORIZONTAL : LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, 0, settingsSheet != null ? 6 : 19, 0, topAnimationIsNew ? 4 : (subtitle != null ? 2 : (items != null ? 14 : 10))));
         }
 
         if (secondTitle != null && title != null) {
@@ -1239,7 +1276,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 buttonsLayout.setPadding(dp(8), dp(8), dp(8), dp(8));
             }
             containerView.addView(buttonsLayout, LayoutHelper.createLinear(
-                LayoutHelper.MATCH_PARENT, buttonsInTwoRows ? 96 : 52));
+                LayoutHelper.MATCH_PARENT, verticalButtons ? LayoutHelper.WRAP_CONTENT : buttonsInTwoRows ? 96 : 52));
             if (topAnimationIsNew) {
                 buttonsLayout.setTranslationY(-dp(8));
             }
@@ -1416,7 +1453,14 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         Window window = getWindow();
         WindowManager.LayoutParams params = new WindowManager.LayoutParams();
         params.copyFrom(window.getAttributes());
-        if (needStarsBalance) {
+        if (settingsSheet != null) {
+            params.width = WindowManager.LayoutParams.MATCH_PARENT;
+            params.height = WindowManager.LayoutParams.MATCH_PARENT;
+            params.dimAmount = 0f;
+            params.flags &= ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setWindowAnimations(R.style.DialogNoAnimation);
+        } else if (needStarsBalance) {
             // a fixed fullscreen frame: with WRAP_CONTENT the window was resized after the first layout
             // (see the width check in AlertDialogView.onMeasure) and the system animated it moving to the center
             params.width = WindowManager.LayoutParams.MATCH_PARENT;
@@ -1440,7 +1484,10 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             lastScreenWidth = AndroidUtilities.displaySize.x;
             params.width = getDialogWidth();
         }
-        if (customView == null || !checkFocusable || !canTextInput(customView)) {
+        if (settingsSheet != null && focusable) {
+            params.flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        } else if (customView == null || !checkFocusable || !canTextInput(customView)) {
             params.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
         } else {
             params.flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
@@ -1450,7 +1497,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
         }
 
-        if (blurredBackground) {
+        if (settingsSheet == null && blurredBackground) {
             if (supportsNativeBlur()) {
                 if (progressViewStyle == ALERT_TYPE_MESSAGE) {
                     blurredNativeBackground = true;
@@ -1484,7 +1531,14 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             }
         }
 
+        if (settingsSheet != null && Build.VERSION.SDK_INT >= 30) {
+            // Edge-to-edge sheet follows the IME inset itself; resizing as well would subtract it twice.
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+        }
         window.setAttributes(params);
+        if (settingsSheet != null) {
+            settingsSheet.configureInsets(window);
+        }
 
         return rootView;
     }
@@ -1516,15 +1570,39 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (settingsSheetRequested && !settingsSheetExcluded && getClass() == AlertDialog.class
+                && progressViewStyle == ALERT_TYPE_MESSAGE && !needStarsBalance && !dimCustom
+                && !notDrawBackgroundOnTopView && !withCancelDialog) {
+            settingsSheet = new SettingsAlertSheet(getContext(), dimEnabled ? dimAlpha : 0f, this::cancel);
+            settingsSheet.setCancelable(sheetCancelable, sheetCanceledOnTouchOutside);
+            blurredBackground = false;
+            blurredNativeBackground = false;
+        }
         inflateContent(true);
+        if (settingsSheet != null) {
+            // The sheet drags itself down only while the alert body cannot scroll up any further.
+            settingsSheet.setScrollAtTop(() -> contentScrollView == null
+                    || !contentScrollView.canScrollVertically(-1));
+        }
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
     }
 
     @Override
     public void onBackPressed() {
+        if (settingsSheet != null && settingsSheet.canAnimateCancel()) {
+            // IME first: hiding it changes the sheet insets; the exit then runs from the settled position.
+            AndroidUtilities.hideKeyboard(getWindow().getDecorView());
+            settingsSheet.animateCancel(this::runSettingsSheetBack);
+            return;
+        }
+        runSettingsSheetBack();
+    }
+
+    private void runSettingsSheetBack() {
+        // Same order as before: Dialog's cancel semantics first, then AlertDialog's back listener.
         super.onBackPressed();
         if (onBackButtonListener != null) {
-            onBackButtonListener.onClick(AlertDialog.this, AlertDialog.BUTTON_NEGATIVE);
+            onBackButtonListener.onClick(AlertDialog.this, Dialog.BUTTON_NEGATIVE);
         }
     }
 
@@ -1548,6 +1626,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     public void setBackgroundColor(int color) {
         backgroundColorKey = -1;
         backgroundColor = color;
+        if (settingsSheet != null) {
+            settingsSheet.updateColors(color, getThemedColor(Theme.key_dialogTextGray3));
+        }
         if (shadowDrawable != null) {
             shadowDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor, PorterDuff.Mode.MULTIPLY));
         }
@@ -1709,6 +1790,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         }
         if (dismissed) return;
         dismissed = true;
+        if (settingsSheet != null) {
+            settingsSheet.reset();
+        }
         try {
             NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         } catch (Throwable ignore) {}
@@ -1734,8 +1818,25 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     }
 
     @Override
+    public void setCancelable(boolean cancelable) {
+        super.setCancelable(cancelable);
+        sheetCancelable = cancelable;
+        if (settingsSheet != null) {
+            settingsSheet.setCancelable(cancelable, sheetCanceledOnTouchOutside);
+        }
+    }
+
+    @Override
     public void setCanceledOnTouchOutside(boolean cancel) {
         super.setCanceledOnTouchOutside(cancel);
+        if (cancel) {
+            // Dialog#setCanceledOnTouchOutside(true) also enables cancellation.
+            sheetCancelable = true;
+        }
+        sheetCanceledOnTouchOutside = cancel;
+        if (settingsSheet != null) {
+            settingsSheet.setCancelable(sheetCancelable, cancel);
+        }
     }
 
     public void setTopImage(int resId, int backgroundColor) {
@@ -1948,6 +2049,16 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
         public Context getContext() {
             return alertDialog.getContext();
+        }
+
+        public Builder asSettingsSheet() {
+            alertDialog.asSettingsSheet();
+            return this;
+        }
+
+        public Builder keepCentered() {
+            alertDialog.keepCentered();
+            return this;
         }
 
         public Builder forceVerticalButtons() {

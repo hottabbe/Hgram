@@ -396,25 +396,28 @@ public final class HgramSubmenuDialog {
                     LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
             if (!footer.isEmpty()) {
-                View divider = new View(context);
-                divider.setBackgroundColor(Theme.getColor(Theme.key_divider, resourcesProvider));
-                root.addView(divider, LayoutHelper.createLinear(
-                        LayoutHelper.MATCH_PARENT, 1));
+                // Telegram bottom-sheet footers are separated by whitespace, not by a hard
+                // full-bleed divider.
+                View gap = new View(context);
+                root.addView(gap, LayoutHelper.createLinear(
+                        LayoutHelper.MATCH_PARENT, 8));
 
                 LinearLayout footerRow = new LinearLayout(context);
                 footerRow.setOrientation(LinearLayout.HORIZONTAL);
                 footerRow.setBackgroundColor(Theme.getColor(Theme.key_dialogBackground, resourcesProvider));
+                footerRow.setPadding(AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8), AndroidUtilities.dp(4));
                 for (View button : footer) {
                     footerRow.addView(button, LayoutHelper.createLinear(
                             0, 48, 1f));
                 }
                 root.addView(footerRow, LayoutHelper.createLinear(
-                        LayoutHelper.MATCH_PARENT, 48));
+                        LayoutHelper.MATCH_PARENT, 52));
             }
 
             AlertDialog dialog = new AlertDialog.Builder(context, resourcesProvider)
                     .setTitle(title)
                     .setView(root)
+                    .asSettingsSheet()
                     .create();
 
             for (View button : footer) {

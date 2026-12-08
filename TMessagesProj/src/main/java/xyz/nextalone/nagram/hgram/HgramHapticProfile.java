@@ -37,12 +37,26 @@ public final class HgramHapticProfile {
 
     /** Lowest representable intensity: 10% of the 255 amplitude range. */
     public static final int MIN_INTENSITY = Math.round(255 * 0.10f);
+    public static final int PRESET_GENTLE = 0;
+    public static final int PRESET_BALANCED = 1;
+    public static final int PRESET_SHARP = 2;
+    public static final int PRESET_CUSTOM = 3;
+    public static final int CUSTOM_PATTERN = 3;
+    public static final int CUSTOM_STEP_COUNT = 6;
+    public static final int MAX_CUSTOM_OFFSET_MS = 2000;
+
+    private static final String GLOBAL_PRESET = "haptic_global_preset";
+    private static final String CUSTOM_BASE_PRESET = "haptic_custom_base_preset";
+    private static final int CUSTOM_STEP_MASK = (1 << CUSTOM_STEP_COUNT) - 1;
 
     public int intensity;
     public int durationMs;
     public int pattern;
     public int gapMs;
-    /** Built-in effect; {@link HgramHapticEffect#AUTO} keeps the amplitude profile. */
+    public int customSteps = 1;
+    /** Relative starts, either packed in active-step order or indexed by all six steps. */
+    public int[] customOffsetsMs;
+    /** Built-in effect; {@link HgramHapticEffect#AUTO} resolves the slot's character. */
     public HgramHapticEffect effect;
 
     public HgramHapticProfile(int intensity, int durationMs, int pattern, int gapMs) {
@@ -53,9 +67,24 @@ public final class HgramHapticProfile {
                               HgramHapticEffect effect) {
         this.intensity = clamp(intensity, MIN_INTENSITY, 255);
         this.durationMs = clamp(durationMs, 10, 300);
-        this.pattern = clamp(pattern, 0, 2);
+        this.pattern = pattern == CUSTOM_PATTERN ? CUSTOM_PATTERN : clamp(pattern, 0, 2);
         this.gapMs = clamp(gapMs, 20, 200);
         this.effect = effect == null ? HgramHapticEffect.AUTO : effect;
+    }
+
+    public int strengthPercent() {
+        return clamp(Math.round(intensity * 100f / 255f), 5, 100);
+    }
+
+    public void setStrengthPercent(int percent) {
+        intensity = Math.round(clamp(percent, 5, 100) * 255f / 100f);
+    }
+
+    static boolean hasPlace(String place) {
+        for (String knownPlace : PLACES) {
+            if (knownPlace.equals(place)) return true;
+        }
+        return false;
     }
 
     public static HgramHapticProfile defaults(String place) {
@@ -104,17 +133,42 @@ public final class HgramHapticProfile {
         return new HgramHapticProfile(60, 30, 0, 60);
     }
 
-    public static HgramHapticProfile of(String place) {
-        String raw = preferences().getString(key(place), null);
+    public static synchronized HgramHapticProfile of(String place) {
+        SharedPreferences prefs = preferences();
+        HgramHapticProfile profile = read(prefs, place);
+        int preset = prefs.getInt(GLOBAL_PRESET, PRESET_BALANCED);
+        if (preset == PRESET_CUSTOM) {
+            if (prefs.getBoolean(customKey(place), false)) {
+                return profile;
+            }
+            preset = prefs.getInt(CUSTOM_BASE_PRESET, PRESET_BALANCED);
+        }
+        if (preset == PRESET_GENTLE || preset == PRESET_SHARP) {
+            float scale = preset == PRESET_GENTLE ? 0.65f : 1.30f;
+            profile.setStrengthPercent(Math.round(profile.strengthPercent() * scale));
+        }
+        return profile;
+    }
+
+    private static HgramHapticProfile read(SharedPreferences prefs, String place) {
+        String raw = prefs.getString(key(place), null);
         if (raw != null) {
             String[] parts = raw.split(",");
             if (parts.length >= 4) {
                 try {
                     final HgramHapticEffect effect = parts.length >= 5
                             ? HgramHapticEffect.parse(parts[4]) : HgramHapticEffect.AUTO;
-                    return new HgramHapticProfile(Integer.parseInt(parts[0].trim()),
-                            Integer.parseInt(parts[1].trim()), Integer.parseInt(parts[2].trim()),
+                    int intensity = Integer.parseInt(parts[0].trim());
+                    int pattern = Integer.parseInt(parts[2].trim());
+                    HgramHapticProfile profile = new HgramHapticProfile(intensity,
+                            Integer.parseInt(parts[1].trim()), parts.length >= 6 ? pattern : clamp(pattern, 0, 2),
                             Integer.parseInt(parts[3].trim()), effect);
+                    if (parts.length >= 6) {
+                        profile.intensity = clamp(intensity, Math.round(255 * 0.05f), 255);
+                        profile.customSteps = Integer.parseInt(parts[5].trim()) & CUSTOM_STEP_MASK;
+                        if (parts.length >= 7) profile.customOffsetsMs = parseOffsets(parts[6]);
+                    }
+                    return profile;
                 } catch (NumberFormatException ignore) {
                 }
             }
@@ -123,31 +177,91 @@ public final class HgramHapticProfile {
     }
 
     public HgramHapticProfile copy() {
-        return new HgramHapticProfile(intensity, durationMs, pattern, gapMs, effect);
+        HgramHapticProfile copy = new HgramHapticProfile(intensity, durationMs, pattern, gapMs, effect);
+        copy.intensity = intensity;
+        copy.customSteps = customSteps;
+        copy.customOffsetsMs = customOffsetsMs == null ? null : customOffsetsMs.clone();
+        return copy;
+    }
+
+    public static synchronized int getGlobalPreset() {
+        return preferences().getInt(GLOBAL_PRESET, PRESET_BALANCED);
+    }
+
+    public static synchronized void setGlobalPreset(int preset) {
+        SharedPreferences prefs = preferences();
+        if (preset == PRESET_CUSTOM) {
+            enterCustom(prefs, prefs.edit()).apply();
+        } else if (preset >= PRESET_GENTLE && preset <= PRESET_SHARP) {
+            prefs.edit().putInt(GLOBAL_PRESET, preset).apply();
+        }
     }
 
     public void save(String place) {
-        preferences().edit().putString(key(place),
-                intensity + "," + durationMs + "," + pattern + "," + gapMs + ","
-                        + (effect == null ? HgramHapticEffect.AUTO : effect).csvName()).apply();
+        synchronized (HgramHapticProfile.class) {
+            SharedPreferences prefs = preferences();
+            enterCustom(prefs, prefs.edit()).putString(key(place), encoded())
+                    .putBoolean(customKey(place), true).apply();
+        }
     }
 
-    public static void reset(String place) {
-        preferences().edit().remove(key(place)).apply();
+    public static synchronized void reset(String place) {
+        SharedPreferences prefs = preferences();
+        enterCustom(prefs, prefs.edit()).remove(key(place))
+                .putBoolean(customKey(place), true).apply();
     }
 
-    public static void resetAll() {
+    private static SharedPreferences.Editor enterCustom(SharedPreferences prefs,
+                                                         SharedPreferences.Editor editor) {
+        int preset = prefs.getInt(GLOBAL_PRESET, PRESET_BALANCED);
+        if (preset != PRESET_CUSTOM) {
+            editor.putInt(GLOBAL_PRESET, PRESET_CUSTOM).putInt(CUSTOM_BASE_PRESET, preset);
+            for (String place : PLACES) editor.remove(customKey(place));
+        }
+        return editor;
+    }
+
+    public static synchronized void resetAll() {
         android.content.SharedPreferences.Editor editor = preferences().edit();
         for (String place : PLACES) {
-            editor.remove(key(place));
+            editor.remove(key(place)).remove(customKey(place));
         }
-        editor.apply();
+        editor.remove(GLOBAL_PRESET).remove(CUSTOM_BASE_PRESET).apply();
+    }
+
+    String encoded() {
+        StringBuilder value = new StringBuilder().append(intensity).append(',').append(durationMs)
+                .append(',').append(pattern).append(',').append(gapMs).append(',')
+                .append((effect == null ? HgramHapticEffect.AUTO : effect).csvName())
+                .append(',').append(customSteps & CUSTOM_STEP_MASK);
+        if (customOffsetsMs != null && customOffsetsMs.length <= CUSTOM_STEP_COUNT) {
+            value.append(',');
+            for (int i = 0; i < customOffsetsMs.length; i++) {
+                if (i > 0) value.append(':');
+                value.append(clamp(customOffsetsMs[i], 0, MAX_CUSTOM_OFFSET_MS));
+            }
+        }
+        return value.toString();
+    }
+
+    private static int[] parseOffsets(String value) {
+        String[] parts = value.split(":");
+        if (parts.length > CUSTOM_STEP_COUNT) return null;
+        int[] offsets = new int[parts.length];
+        try {
+            for (int i = 0; i < offsets.length; i++) {
+                offsets[i] = clamp(Integer.parseInt(parts[i].trim()), 0, MAX_CUSTOM_OFFSET_MS);
+            }
+            return offsets;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     public String summary() {
-        String repeat = pattern == 0 ? "single" : pattern == 1 ? "double" : "triple";
-        int percent = Math.round(intensity / 255f * 100f);
-        String result = percent + "% · " + durationMs + " ms · " + repeat;
+        String repeat = pattern == 0 ? "single" : pattern == 1 ? "double"
+                : pattern == 2 ? "triple" : "custom";
+        String result = strengthPercent() + "% · " + durationMs + " ms · " + repeat;
         final HgramHapticEffect value = effect == null ? HgramHapticEffect.AUTO : effect;
         if (value != HgramHapticEffect.AUTO) {
             result += " · " + value.csvName();
@@ -157,6 +271,10 @@ public final class HgramHapticProfile {
 
     public static String key(String place) {
         return "haptic_profile_" + (place == null ? PLACE_TOGGLE : place);
+    }
+
+    private static String customKey(String place) {
+        return key(place) + "_custom_strength";
     }
 
     private static SharedPreferences preferences() {

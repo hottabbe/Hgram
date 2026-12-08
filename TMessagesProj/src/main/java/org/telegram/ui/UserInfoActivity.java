@@ -88,6 +88,11 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     public UniversalRecyclerView listView;
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         getNotificationCenter().addWeakObserver(this, NotificationCenter.userInfoDidLoad);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.privacyRulesUpdated);

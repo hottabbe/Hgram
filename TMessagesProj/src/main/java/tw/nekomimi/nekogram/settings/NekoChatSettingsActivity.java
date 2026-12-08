@@ -386,7 +386,7 @@ public class NekoChatSettingsActivity extends BaseNekoXSettingsActivity implemen
                             .filter(i -> i <= getMessagesController().maxRecentStickersCount)
                             .mapToObj(String::valueOf)
                             .collect(Collectors.toList());
-                    PopupBuilder builder = new PopupBuilder(view);
+                    PopupBuilder builder = new PopupBuilder(view).useSettingsSheet();
                     builder.setTitle(LocaleController.getString("maxRecentStickerCount", R.string.maxRecentStickerCount));
                     int currentCount = NekoConfig.maxRecentStickerCount.Int();
                     int selected = types.indexOf(String.valueOf(currentCount));
@@ -423,7 +423,7 @@ public class NekoChatSettingsActivity extends BaseNekoXSettingsActivity implemen
                         arrayList.add(LocaleController.getString("Edit", R.string.Edit));
                         types.add(DoubleTap.DOUBLE_TAP_ACTION_EDIT);
                     }
-                    PopupBuilder builder = new PopupBuilder(view);
+                    PopupBuilder builder = new PopupBuilder(view).useSettingsSheet();
                     builder.setTitle(outgoing ? LocaleController.getString("DoubleTapActionOutgoing", R.string.DoubleTapActionOutgoing) : LocaleController.getString("DoubleTapActionIncoming", R.string.DoubleTapActionIncoming));
                     int currentValue = ((ConfigCellCustom) a).getBindConfig().Int();
                     int selected = types.indexOf(currentValue);

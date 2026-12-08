@@ -168,6 +168,11 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
     private boolean updateRepeatNotifications;
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         MessagesController.getInstance(currentAccount).loadSignUpNotificationsSettings();
         loadExceptions(null);

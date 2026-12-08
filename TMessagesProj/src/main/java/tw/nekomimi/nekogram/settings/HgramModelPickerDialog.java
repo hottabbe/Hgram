@@ -154,7 +154,7 @@ public final class HgramModelPickerDialog {
             }
         });
 
-        final AlertDialog dialog = new AlertDialog.Builder(context)
+        final AlertDialog dialog = new AlertDialog.Builder(context).asSettingsSheet()
                 .setView(root)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
                 .create();

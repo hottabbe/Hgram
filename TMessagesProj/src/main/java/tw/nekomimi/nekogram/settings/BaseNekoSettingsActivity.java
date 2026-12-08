@@ -80,6 +80,11 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
     public static final String settingsPrefix = "https://%s/nasettings/%s?p=and&r=%s";
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
 

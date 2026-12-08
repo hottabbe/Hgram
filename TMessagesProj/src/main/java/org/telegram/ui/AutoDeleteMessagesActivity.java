@@ -55,6 +55,11 @@ public class AutoDeleteMessagesActivity extends BaseFragment implements Notifica
     public int startFromTtl = 0;
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         startFromTtl = getUserConfig().getGlobalTTl();
         if (startFromTtl < 0) {
@@ -218,7 +223,7 @@ public class AutoDeleteMessagesActivity extends BaseFragment implements Notifica
                             dialog.dismiss();
                             selectRadioButton(v, true);
                         });
-                        builder.show();
+                        builder.asSettingsSheet().show();
                     } else {
                         selectRadioButton(v, true);
                     }

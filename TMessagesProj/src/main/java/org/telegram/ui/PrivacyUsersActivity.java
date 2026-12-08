@@ -110,6 +110,11 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
     }
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
@@ -246,7 +251,7 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
                                 delegate.didUpdateUserList(uidArray, true);
                             }
                         }, null).create();
-                alert.show();
+                alert.asSettingsSheet().show();
                 alert.redPositive();
             } else if (position == blockUserRow) {
                 if (currentType == TYPE_BLOCKED) {

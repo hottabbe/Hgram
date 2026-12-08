@@ -95,6 +95,9 @@ public class ConfigCellSelectBox extends AbstractConfigCell {
         }
 
         PopupBuilder builder = view != null ? new PopupBuilder(view) : new PopupBuilder(context);
+        if (cellGroup.thisFragment != null && cellGroup.thisFragment.isSettingsDialogSheetEnabled()) {
+            builder.useSettingsSheet();
+        }
         builder.setTitle(this.title);
         if (bindConfig != null) {
             builder.setSelectedItem(this.bindConfig.Int());

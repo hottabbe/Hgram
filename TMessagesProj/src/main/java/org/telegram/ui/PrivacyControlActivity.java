@@ -505,6 +505,11 @@ public class PrivacyControlActivity extends BaseFragment implements Notification
 
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
         checkPrivacy();
@@ -940,6 +945,7 @@ public class PrivacyControlActivity extends BaseFragment implements Notification
                                 presentFragment(new PrivacyControlActivity(type), true);
                             })
                             .setNegativeButton(LocaleController.getString(R.string.Cancel), (di, w) -> finishFragment())
+                            .asSettingsSheet()
                             .show();
                         return;
                     }

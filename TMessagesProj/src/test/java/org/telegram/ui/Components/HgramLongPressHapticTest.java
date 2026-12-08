@@ -31,10 +31,11 @@ import static org.junit.Assert.assertTrue;
  * of the built-in feedback, and the handler plays exactly one response per handled gesture.
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class)
+@Config(application = Application.class, sdk = 30)
 public class HgramLongPressHapticTest {
 
     private ProbeView view;
+    private Vibrator vibrator;
     private ShadowVibrator shadowVibrator;
 
     @Before
@@ -45,9 +46,10 @@ public class HgramLongPressHapticTest {
         HgramHapticProfile.reset(HgramHapticProfile.PLACE_LONG_PRESS);
         Settings.System.putInt(context.getContentResolver(),
                 Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
-        final Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
         shadowVibrator = Shadows.shadowOf(vibrator);
         shadowVibrator.setHasVibrator(true);
+        shadowVibrator.setHasAmplitudeControl(true);
         vibrator.cancel();
         view = new ProbeView(context);
         view.setHapticFeedbackEnabled(true);
@@ -69,14 +71,15 @@ public class HgramLongPressHapticTest {
         assertSingleLongPress();
 
         // Archive row keeps its own single call from onArchiveLongPress (with its own flags).
+        vibrator.cancel();
         view.hapticCalls = 0;
         HgramHaptics.play(view, HgramHapticProfile.PLACE_LONG_PRESS,
                 HapticFeedbackConstants.LONG_PRESS,
                 HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-        assertEquals(1, view.hapticCalls);
-        assertEquals("View", HgramHaptics.lastPath());
+        assertSynthesizedLongPress();
 
         // Master OFF: translated rows and the archive owner are silent, no vibrator request.
+        vibrator.cancel();
         view.hapticCalls = 0;
         HgramConfig.setHapticEnabled(false);
         HgramHaptics.play(view, HgramHapticProfile.PLACE_LONG_PRESS,
@@ -93,11 +96,17 @@ public class HgramLongPressHapticTest {
     }
 
     private void assertSingleLongPress() {
+        vibrator.cancel();
         view.hapticCalls = 0;
         HgramHaptics.play(view, HgramHapticProfile.PLACE_LONG_PRESS,
                 HapticFeedbackConstants.LONG_PRESS, 0);
-        assertEquals("a handled long-press must play exactly once", 1, view.hapticCalls);
-        assertEquals("View", HgramHaptics.lastPath());
+        assertSynthesizedLongPress();
+    }
+
+    private void assertSynthesizedLongPress() {
+        assertEquals("the Hgram vibration must not overlap built-in feedback", 0, view.hapticCalls);
+        assertEquals("SHAPED", HgramHaptics.lastPath());
+        assertTrue(shadowVibrator.isVibrating());
     }
 
     private static final class ProbeView extends View {

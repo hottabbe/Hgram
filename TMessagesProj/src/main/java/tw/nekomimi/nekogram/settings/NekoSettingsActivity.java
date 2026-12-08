@@ -442,7 +442,7 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
             restart.setTitle(LocaleController.getString(R.string.NekoX));
             restart.setMessage(LocaleController.getString(R.string.RestartAppToTakeEffect));
             restart.setPositiveButton(LocaleController.getString(R.string.OK), (__, ___) -> AppRestartHelper.triggerRebirth());
-            restart.show();
+            restart.asSettingsSheet().show();
         } catch (Exception e) {
             AlertUtil.showSimpleAlert(context, e);
         }

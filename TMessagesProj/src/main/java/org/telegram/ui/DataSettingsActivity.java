@@ -129,6 +129,11 @@ public class DataSettingsActivity extends BaseFragment {
     private long storageUsageSize;
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
 
@@ -482,6 +487,9 @@ public class DataSettingsActivity extends BaseFragment {
                             }
                         });
                 setVisibleDialog(dlg);
+                if (dlg instanceof AlertDialog) {
+                    ((AlertDialog) dlg).asSettingsSheet();
+                }
                 dlg.show();
             } else if (position == dataUsageRow) {
                 presentFragment(new DataUsage2Activity());

@@ -10428,6 +10428,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        // Settings mode shares this fragment with regular profiles; opt in per mode, not per class.
+        return isSettings();
+    }
+
+    @Override
     public void onBecomeFullyHidden() {
         if (undoView != null) {
             undoView.hide(true, 0);

@@ -189,6 +189,11 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
     private SessionsActivity webSessionsActivityPreload;
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
 
@@ -482,6 +487,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                             loadPasswordSettings();
                         })))
                         .setNegativeButton(getString(R.string.Cancel), null)
+                        .asSettingsSheet()
                         .show();
             } else if (position == passwordRow) {
                 if (currentPassword == null) {

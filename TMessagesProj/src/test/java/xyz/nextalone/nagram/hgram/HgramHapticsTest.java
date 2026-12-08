@@ -89,14 +89,10 @@ public class HgramHapticsTest {
     }
 
     @Test
-    public void waveformMatchesSingleDoubleAndTriplePatterns() {
-        HgramHapticProfile single = new HgramHapticProfile(100, 20, 0, 60);
-        assertEquals("[20]", Arrays.toString(HgramHaptics.timings(single)));
-        HgramHapticProfile twice = new HgramHapticProfile(100, 20, 1, 60);
-        assertEquals("[20, 60, 20]", Arrays.toString(HgramHaptics.timings(twice)));
-        HgramHapticProfile thrice = new HgramHapticProfile(100, 20, 2, 60);
-        assertEquals("[20, 60, 20, 60, 20]", Arrays.toString(HgramHaptics.timings(thrice)));
-        assertEquals(180, HgramHaptics.totalDuration(thrice));
+    public void previewDurationMatchesSingleDoubleAndTriplePatterns() {
+        assertEquals(20, HgramHaptics.previewDurationMs(null, null, new HgramHapticProfile(100, 20, 0, 60)));
+        assertEquals(100, HgramHaptics.previewDurationMs(null, null, new HgramHapticProfile(100, 20, 1, 60)));
+        assertEquals(180, HgramHaptics.previewDurationMs(null, null, new HgramHapticProfile(100, 20, 2, 60)));
     }
 
     @Test
@@ -145,10 +141,10 @@ public class HgramHapticsTest {
 
     @Test
     public void minimumIntensityAndDisabledToggle() {
-        // Intensity 0 is no longer representable: the floor is 10% on every path.
         HgramHapticProfile minimum = new HgramHapticProfile(10, 20, 0, 60);
-        assertEquals(HgramHapticProfile.MIN_INTENSITY, HgramHaptics.amplitudes(minimum, true)[0]);
-        assertEquals(HgramHapticProfile.MIN_INTENSITY, HgramHaptics.amplitudes(minimum, false)[0]);
+        minimum.setStrengthPercent(0);
+        assertEquals(5, minimum.strengthPercent());
+        assertEquals(5, minimum.copy().strengthPercent());
         HgramConfig.setHapticEnabled(true);
         assertTrue(HgramConfig.isHapticEnabled());
         HgramConfig.setHapticEnabled(false);
@@ -166,7 +162,7 @@ public class HgramHapticsTest {
         } catch (Throwable t) {
             org.junit.Assert.fail("preview threw for minimum intensity: " + t);
         }
-        assertEquals(HgramHapticProfile.MIN_INTENSITY, HgramHaptics.amplitudes(profile, true)[0]);
+        assertEquals(10, profile.strengthPercent());
     }
 
     @Test
@@ -180,25 +176,16 @@ public class HgramHapticsTest {
     @Test
     public void legacyPatternKeepsPulsesAndGaps() {
         HgramHapticProfile single = new HgramHapticProfile(100, 20, 0, 60);
-        assertEquals("[0, 20]", Arrays.toString(HgramHaptics.legacyPattern(single)));
+        assertArrayEquals(new long[]{0, 20}, legacyTimings(single));
         HgramHapticProfile twice = new HgramHapticProfile(100, 20, 1, 60);
-        assertEquals("[0, 20, 60, 20]", Arrays.toString(HgramHaptics.legacyPattern(twice)));
+        assertArrayEquals(new long[]{0, 20, 60, 20}, legacyTimings(twice));
         HgramHapticProfile thrice = new HgramHapticProfile(100, 20, 2, 60);
-        assertEquals("[0, 20, 60, 20, 60, 20]",
-                Arrays.toString(HgramHaptics.legacyPattern(thrice)));
+        assertArrayEquals(new long[]{0, 20, 60, 20, 60, 20}, legacyTimings(thrice));
     }
 
-    @Test
-    public void playbackAmplitudesFollowHardwareCapability() {
-        HgramHapticProfile profile = new HgramHapticProfile(80, 20, 1, 60);
-        assertEquals("[80, 0, 80]", Arrays.toString(
-                HgramHaptics.amplitudesForPlayback(profile, true)));
-        assertEquals("[-1, 0, -1]", Arrays.toString(
-                HgramHaptics.amplitudesForPlayback(profile, false)));
-        assertTrue(HgramHaptics.isDefaultProfile(HgramHapticProfile.PLACE_TOGGLES,
-                HgramHapticProfile.defaults(HgramHapticProfile.PLACE_TOGGLES)));
-        assertFalse(HgramHaptics.isDefaultProfile(HgramHapticProfile.PLACE_TOGGLES,
-                new HgramHapticProfile(80, 20, 1, 60)));
+    private static long[] legacyTimings(HgramHapticProfile profile) {
+        HgramHapticCapabilities capabilities = new HgramHapticCapabilities(23, true, false, false, false, true);
+        return HgramHapticSynthesis.plan(null, profile, null, capabilities).onOffTimings();
     }
 
     @Test
@@ -222,7 +209,7 @@ public class HgramHapticsTest {
         final Context context = ApplicationProvider.getApplicationContext();
         Settings.System.putInt(context.getContentResolver(),
                 Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
-        final Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        final Vibrator vibrator = HgramHapticCapabilities.vibrator(context);
         final ShadowVibrator shadowVibrator = Shadows.shadowOf(vibrator);
         shadowVibrator.setHasVibrator(true);
         vibrator.cancel();
@@ -246,14 +233,14 @@ public class HgramHapticsTest {
                         probe.hapticCalls = 0;
                         HgramHaptics.play(probe, HgramHapticProfile.PLACE_LONG_PRESS,
                                 HapticFeedbackConstants.LONG_PRESS, flags);
-                        assertRoute(attached && (hapticEnabled
+                        assertProfileRoute(attached && (hapticEnabled
                                         || (flags & HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING) != 0),
-                                custom, probe);
+                                probe);
                     }
                     // The two-argument overload has no flags: only the View state applies.
                     probe.hapticCalls = 0;
                     HgramHaptics.play(probe, HgramHapticProfile.PLACE_LONG_PRESS);
-                    assertRoute(attached && hapticEnabled, custom, probe);
+                    assertProfileRoute(attached && hapticEnabled, probe);
                 }
             }
         }
@@ -283,7 +270,7 @@ public class HgramHapticsTest {
     @Test
     public void nullViewKeepsContextSemantics() {
         final Context context = ApplicationProvider.getApplicationContext();
-        final Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        final Vibrator vibrator = HgramHapticCapabilities.vibrator(context);
         Shadows.shadowOf(vibrator).setHasVibrator(true);
         HgramHapticProfile.reset(HgramHapticProfile.PLACE_LONG_PRESS);
         Settings.System.putInt(context.getContentResolver(),
@@ -322,7 +309,7 @@ public class HgramHapticsTest {
         final Context context = ApplicationProvider.getApplicationContext();
         Settings.System.putInt(context.getContentResolver(),
                 Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
-        final Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        final Vibrator vibrator = HgramHapticCapabilities.vibrator(context);
         final ShadowVibrator shadowVibrator = Shadows.shadowOf(vibrator);
         shadowVibrator.setHasVibrator(true);
         vibrator.cancel();
@@ -348,7 +335,7 @@ public class HgramHapticsTest {
             probe.hapticCalls = 0;
             HgramHaptics.play(probe, HgramHapticProfile.PLACE_LONG_PRESS,
                     HapticFeedbackConstants.LONG_PRESS, 0);
-            assertRoute(true, custom, probe);
+            assertProfileRoute(true, probe);
         }
     }
 
@@ -360,23 +347,14 @@ public class HgramHapticsTest {
         }
     }
 
-    private static void assertRoute(boolean viewStateAllows, boolean custom, ProbeView probe) {
+    private static void assertProfileRoute(boolean viewStateAllows, ProbeView probe) {
+        assertEquals("a registered slot does not call performHapticFeedback", 0, probe.hapticCalls);
         if (!viewStateAllows) {
             assertEquals("View state must short-circuit before any playback", "",
                     HgramHaptics.lastPath());
-            assertEquals(0, probe.hapticCalls);
-            return;
+        } else {
+            assertFalse("a registered slot reaches the synthesis path", HgramHaptics.lastPath().isEmpty());
         }
-        if (!custom) {
-            assertEquals("View", HgramHaptics.lastPath());
-            assertEquals(1, probe.hapticCalls);
-            return;
-        }
-        assertFalse("custom profile must not reuse the View path",
-                "View".equals(HgramHaptics.lastPath()));
-        assertEquals("custom profile must not call performHapticFeedback", 0, probe.hapticCalls);
-        assertFalse("custom profile must reach the Context path",
-                HgramHaptics.lastPath().isEmpty());
     }
 
     private static final class ProbeView extends View {
@@ -466,43 +444,43 @@ public class HgramHapticsTest {
     }
 
     @Test
-    public void effectPrimitivesMapAllTypes() {
-        assertArrayEquals(new int[]{VibrationEffect.Composition.PRIMITIVE_TICK},
-                HgramHaptics.effectPrimitives(HgramHapticEffect.TICK));
-        assertArrayEquals(new int[]{VibrationEffect.Composition.PRIMITIVE_CLICK},
-                HgramHaptics.effectPrimitives(HgramHapticEffect.CLICK));
-        assertArrayEquals(new int[]{VibrationEffect.Composition.PRIMITIVE_THUD},
-                HgramHaptics.effectPrimitives(HgramHapticEffect.THUD));
-        assertArrayEquals(new int[]{VibrationEffect.Composition.PRIMITIVE_SLOW_RISE},
-                HgramHaptics.effectPrimitives(HgramHapticEffect.RISE));
-        assertArrayEquals(new int[]{VibrationEffect.Composition.PRIMITIVE_QUICK_FALL},
-                HgramHaptics.effectPrimitives(HgramHapticEffect.FALL));
-        assertArrayEquals(new int[]{VibrationEffect.Composition.PRIMITIVE_SPIN},
-                HgramHaptics.effectPrimitives(HgramHapticEffect.SPIN));
-        assertArrayEquals(new int[]{
-                        VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
-                        VibrationEffect.Composition.PRIMITIVE_QUICK_FALL},
-                HgramHaptics.effectPrimitives(HgramHapticEffect.POP));
-        assertEquals(0, HgramHaptics.effectPrimitives(HgramHapticEffect.AUTO).length);
-        assertEquals(0, HgramHaptics.effectPrimitives(null).length);
+    public void shapedFallbackDistinguishesRiseAndFallAtTheSameSettings() {
+        HgramHapticCapabilities capabilities = new HgramHapticCapabilities(30, true, true, true, false, true);
+        HgramHapticProfile rise = new HgramHapticProfile(100, 43, 0, 60, HgramHapticEffect.RISE);
+        HgramHapticProfile fall = new HgramHapticProfile(100, 43, 0, 60, HgramHapticEffect.FALL);
+        HgramHapticSynthesis.Plan rising = HgramHapticSynthesis.plan(null, rise, null, capabilities);
+        HgramHapticSynthesis.Plan falling = HgramHapticSynthesis.plan(null, fall, null, capabilities);
+        float[] risingSamples = new float[44];
+        float[] fallingSamples = new float[44];
+        rising.sample(risingSamples);
+        falling.sample(fallingSamples);
+
+        assertEquals(HgramHaptics.PreviewBackend.SHAPED, rising.backend);
+        assertEquals(HgramHaptics.PreviewBackend.SHAPED, falling.backend);
+        assertEquals(43, rising.durationMs());
+        assertTrue(risingSamples[5] < fallingSamples[5]);
+        assertTrue(risingSamples[40] > fallingSamples[40]);
+        assertEquals(0, risingSamples[43], 0);
     }
 
     @Test
-    public void playbackPathMatrix() {
-        assertEquals(HgramHaptics.PlaybackPath.WAVEFORM,
-                path(HgramHapticEffect.CLICK, 30, true, true, true, true, false));
-        assertEquals(HgramHaptics.PlaybackPath.COMPOSITION,
-                path(HgramHapticEffect.CLICK, 31, true, true, true, true, false));
-        assertEquals(HgramHaptics.PlaybackPath.WAVEFORM,
-                path(HgramHapticEffect.CLICK, 31, true, true, true, false, false));
-        assertEquals(HgramHaptics.PlaybackPath.WAVEFORM,
-                path(HgramHapticEffect.CLICK, 31, true, true, false, true, false));
-        assertEquals(HgramHaptics.PlaybackPath.ONE_SHOT,
-                path(HgramHapticEffect.CLICK, 31, false, false, true, true, false));
-        assertEquals(HgramHaptics.PlaybackPath.COMPOSITION,
-                path(HgramHapticEffect.AUTO, 31, true, true, true, true, true));
-        assertEquals(HgramHaptics.PlaybackPath.WAVEFORM,
-                path(HgramHapticEffect.AUTO, 31, true, true, true, true, false));
+    public void nativeClickKeepsThreePulsesAndRejectsLongOrUnsupportedEffects() {
+        Context context = ApplicationProvider.getApplicationContext();
+        ShadowVibrator shadow = Shadows.shadowOf(HgramHapticCapabilities.vibrator(context));
+        shadow.setHasVibrator(true);
+        shadow.setHasAmplitudeControl(true);
+        int click = VibrationEffect.Composition.PRIMITIVE_CLICK;
+        shadow.setSupportedPrimitives(java.util.Collections.singleton(click));
+        shadow.setPrimitiveDurations(click, 18);
+
+        HgramHapticProfile profile = new HgramHapticProfile(100, 20, 2, 60, HgramHapticEffect.CLICK);
+        assertEquals(HgramHaptics.PreviewBackend.PRIMITIVE, HgramHaptics.previewBackend(context, null, profile));
+        assertEquals(174, HgramHaptics.previewDurationMs(context, null, profile));
+        profile.effect = HgramHapticEffect.THUD;
+        assertEquals(HgramHaptics.PreviewBackend.SHAPED, HgramHaptics.previewBackend(context, null, profile));
+        profile.effect = HgramHapticEffect.CLICK;
+        profile.durationMs = 46;
+        assertEquals(HgramHaptics.PreviewBackend.SHAPED, HgramHaptics.previewBackend(context, null, profile));
     }
 
     @Test
@@ -643,50 +621,65 @@ public class HgramHapticsTest {
     }
 
     @Test
-    public void keyboardConstantsMapToTick() {
-        assertEquals(HgramHapticEffect.TICK,
-                HgramHaptics.effectForSystemConstant(HapticFeedbackConstants.KEYBOARD_TAP));
-        assertEquals(HgramHapticEffect.TICK,
-                HgramHaptics.effectForSystemConstant(HapticFeedbackConstants.KEYBOARD_PRESS));
-        assertEquals(HgramHapticEffect.TICK,
-                HgramHaptics.effectForSystemConstant(HapticFeedbackConstants.KEYBOARD_RELEASE));
+    public void missingSlotStillUsesViewFeedback() {
+        Context context = ApplicationProvider.getApplicationContext();
+        Shadows.shadowOf(HgramHapticCapabilities.vibrator(context)).setHasVibrator(true);
+        Settings.System.putInt(context.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
+        HgramConfig.setHapticEnabled(true);
+        ProbeView probe = new ProbeView(context);
+        probe.setHapticFeedbackEnabled(false);
+        HgramHaptics.play(probe, null, HapticFeedbackConstants.KEYBOARD_TAP,
+                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+        assertEquals(1, probe.hapticCalls);
+        assertEquals("View", HgramHaptics.lastPath());
     }
 
     @Test
-    public void longPressMapsToThud() {
-        assertEquals(HgramHapticEffect.THUD,
-                HgramHaptics.effectForSystemConstant(HapticFeedbackConstants.LONG_PRESS));
+    public void customRhythmKeepsRecordedOffsetsAndLowStrength() {
+        String place = HgramHapticProfile.PLACE_TOGGLES;
+        HgramHapticProfile profile = HgramHapticProfile.defaults(place);
+        profile.pattern = HgramHapticProfile.CUSTOM_PATTERN;
+        profile.customSteps = 0b010011;
+        profile.customOffsetsMs = new int[]{0, 97, 234};
+        profile.setStrengthPercent(5);
+        profile.save(place);
+
+        HgramHapticProfile loaded = HgramHapticProfile.of(place);
+        assertEquals(5, loaded.strengthPercent());
+        assertEquals(HgramHapticProfile.CUSTOM_PATTERN, loaded.pattern);
+        assertEquals(0b010011, loaded.customSteps);
+        assertArrayEquals(new int[]{0, 97, 234}, loaded.customOffsetsMs);
+        assertEquals(264, HgramHaptics.previewDurationMs(null, place, loaded));
+        loaded.customOffsetsMs = null;
+        assertArrayEquals(new int[]{0, 90, 360}, HgramHapticSynthesis.pulseStarts(loaded));
+        loaded.customSteps = 0;
+        assertEquals(0, HgramHaptics.previewDurationMs(null, place, loaded));
     }
 
     @Test
-    public void contextClickAndVirtualKeyMapToTick() {
-        assertEquals(HgramHapticEffect.TICK,
-                HgramHaptics.effectForSystemConstant(HapticFeedbackConstants.CONTEXT_CLICK));
-        assertEquals(HgramHapticEffect.TICK,
-                HgramHaptics.effectForSystemConstant(HapticFeedbackConstants.VIRTUAL_KEY));
-    }
+    public void manualSavePreservesOtherEffectiveSlotsWithoutCompoundingPresetStrength() {
+        String changed = HgramHapticProfile.PLACE_TOGGLES;
+        String untouched = HgramHapticProfile.PLACE_CALLS;
+        HgramHapticProfile.setGlobalPreset(HgramHapticProfile.PRESET_GENTLE);
+        int gentle = HgramHapticProfile.of(untouched).strengthPercent();
+        HgramHapticProfile profile = HgramHapticProfile.of(changed);
+        profile.setStrengthPercent(50);
+        profile.save(changed);
+        assertEquals(HgramHapticProfile.PRESET_CUSTOM, HgramHapticProfile.getGlobalPreset());
+        assertEquals(50, HgramHapticProfile.of(changed).strengthPercent());
+        assertEquals(gentle, HgramHapticProfile.of(untouched).strengthPercent());
 
-    @Test
-    public void unknownConstantMapsToAuto() {
-        assertEquals(HgramHapticEffect.AUTO, HgramHaptics.effectForSystemConstant(999));
-        assertEquals(HgramHapticEffect.AUTO, HgramHaptics.effectForSystemConstant(12345));
-        assertEquals(HgramHapticEffect.AUTO,
-                HgramHaptics.effectForSystemConstant(HapticFeedbackConstants.CONFIRM));
+        HgramHapticProfile.setGlobalPreset(HgramHapticProfile.PRESET_SHARP);
+        HgramHapticProfile.setGlobalPreset(HgramHapticProfile.PRESET_GENTLE);
+        assertEquals(gentle, HgramHapticProfile.of(untouched).strengthPercent());
+        HgramHapticProfile.reset(changed);
+        assertEquals(HgramHapticProfile.defaults(changed).strengthPercent(),
+                HgramHapticProfile.of(changed).strengthPercent());
+        assertEquals(gentle, HgramHapticProfile.of(untouched).strengthPercent());
     }
 
     private static HgramHapticProfile profile(int intensity) {
         return new HgramHapticProfile(intensity, 20, 0, 60, HgramHapticEffect.AUTO);
-    }
-
-    private static HgramHaptics.PlaybackPath path(HgramHapticEffect effect, int sdk,
-                                                  boolean compositionSupported,
-                                                  boolean waveformSupported,
-                                                  boolean amplitudeControl,
-                                                  boolean allPrimitivesSupported,
-                                                  boolean defaultProfile) {
-        return HgramHaptics.decidePlayback(
-                new HgramHapticProfile(100, 20, 0, 60, effect), sdk, compositionSupported,
-                waveformSupported, amplitudeControl, allPrimitivesSupported, defaultProfile);
     }
 
     private static void idleMainLooper(long millis) {

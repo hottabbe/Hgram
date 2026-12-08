@@ -54,6 +54,11 @@ public class BaseNekoXSettingsActivity extends BaseFragment {
     protected HashMap<Integer, ConfigItem> rowConfigMapReverse = new HashMap<>(20);
 
     @Override
+    protected boolean useSettingsDialogSheets() {
+        return true;
+    }
+
+    @Override
     protected boolean useSimpleActionBar() {
         return true;
     }
@@ -245,7 +250,7 @@ public class BaseNekoXSettingsActivity extends BaseFragment {
                 listAdapter.notifyDataSetChanged();
                 scrollToRow(key, unknown);
             });
-            builder.show();
+            builder.asSettingsSheet().show();
         } else {
             scrollToRow(key, unknown);
         }
