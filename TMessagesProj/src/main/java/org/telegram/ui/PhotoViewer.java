@@ -191,6 +191,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
 import org.telegram.messenger.MessageSuggestionParams;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
@@ -14537,7 +14538,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
         animatorPollAttachButtonsVisibility.setValue(sendPhotoTypeIsPollMediaEdit, false);
 
-        final boolean noforwards = messageObject != null && (MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) || (messageObject.messageOwner != null && messageObject.messageOwner.noforwards) || messageObject.hasRevealedExtendedMedia());
+        final boolean hgramPaid = HgramContentPolicy.isPaidContent(messageObject);
+        final boolean noforwards = messageObject != null && (hgramPaid || (!HgramContentPolicy.allowNoForwardsBypass() && (MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) || (messageObject.messageOwner != null && messageObject.messageOwner.noforwards))));
         if (messageObject != null && messages == null) {
             if (messageObject.messageOwner != null && MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaWebPage && MessageObject.getMedia(messageObject.messageOwner).webpage != null) {
                 TLRPC.WebPage webPage = MessageObject.getMedia(messageObject.messageOwner).webpage;
@@ -15117,8 +15119,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             actionBarContainer.setSubtitle(subtitle, animated);
 
             boolean isInvoice = newMessageObject.isInvoice();
-            boolean noforwards = MessagesController.getInstance(currentAccount).isPeerNoForwards(newMessageObject.getDialogId()) || (newMessageObject.messageOwner != null && newMessageObject.messageOwner.noforwards) || newMessageObject.hasRevealedExtendedMedia();
-            boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure && !NaConfig.INSTANCE.getForceCopy().Bool();
+            boolean hgramPaid = HgramContentPolicy.isPaidContent(newMessageObject);
+            boolean noforwards = hgramPaid || (!HgramContentPolicy.allowNoForwardsBypass() && (MessagesController.getInstance(currentAccount).isPeerNoForwards(newMessageObject.getDialogId()) || (newMessageObject.messageOwner != null && newMessageObject.messageOwner.noforwards)));
+            boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure;
             if ((isVideo || PhotoViewerHelper.gifAsVideo(newMessageObject)) && !isLivePhoto) {
                 bottomLayout.setVisibility(View.VISIBLE);
                 bottomLayout.setTag(1);
@@ -16289,7 +16292,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 return;
             }
             MessageObject newMessageObject = imagesArr.get(currentIndex);
-            final boolean noforwards = newMessageObject != null && (MessagesController.getInstance(currentAccount).isPeerNoForwards(newMessageObject.getDialogId()) || (newMessageObject.messageOwner != null && newMessageObject.messageOwner.noforwards) || newMessageObject.hasRevealedExtendedMedia());
+            final boolean hgramPaid = HgramContentPolicy.isPaidContent(newMessageObject);
+            final boolean noforwards = newMessageObject != null && (hgramPaid || (!HgramContentPolicy.allowNoForwardsBypass() && (MessagesController.getInstance(currentAccount).isPeerNoForwards(newMessageObject.getDialogId()) || (newMessageObject.messageOwner != null && newMessageObject.messageOwner.noforwards))));
             sameImage = init && currentMessageObject != null && currentMessageObject.getId() == newMessageObject.getId();
             if (sameImage) {
                 newMessageObject.putInDownloadsStore = currentMessageObject.putInDownloadsStore;
@@ -18104,13 +18108,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR |
                 WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM |
                 WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
-            if (chatActivity != null && chatActivity.getCurrentEncryptedChat() != null ||
+            final boolean hgramPaid = messageObject != null && HgramContentPolicy.isPaidContent(messageObject);
+            if (hgramPaid || chatActivity != null && chatActivity.getCurrentEncryptedChat() != null ||
                 avatarsDialogId != 0 && MessagesController.getInstance(currentAccount).isPeerNoForwardsWithOverride(avatarsDialogId) ||
                 messageObject != null && (MessagesController.getInstance(currentAccount).isPeerNoForwardsWithOverride(messageObject.getDialogId()) ||
                 (messageObject.messageOwner != null && messageObject.messageOwner.noforwards)) || messageObject != null && messageObject.hasRevealedExtendedMedia() ||
                 isPageBlocksNoForwardsWithOverride(pageBlocksAdapter)
             ) {
-                if (!NekoXConfig.disableFlagSecure && !HgramConfig.isAllowScreenshotsEnabled())
+                if (hgramPaid || (!HgramContentPolicy.allowScreenshots() && !HgramContentPolicy.legacyGlobalFlagSecureDisabled()))
                 windowLayoutParams.flags |= WindowManager.LayoutParams.FLAG_SECURE;
                 AndroidUtilities.logFlagSecure();
             } else {
@@ -20215,7 +20220,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private boolean isPageBlocksNoForwardsWithOverride(PageBlocksAdapter adapter) {
-        return !NaConfig.INSTANCE.getForceCopy().Bool() && isPageBlocksNoForwards(adapter);
+        return !HgramContentPolicy.allowNoForwardsBypass() && isPageBlocksNoForwards(adapter);
     }
 
     private boolean shouldIndexAutoPlayed(int index) {
@@ -21651,10 +21656,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private boolean isOcrCopyProtected() {
+        final boolean hgramPaid = HgramContentPolicy.isPaidContent(currentMessageObject);
         final boolean messageNoForwards = currentMessageObject != null
+                && (hgramPaid || (!HgramContentPolicy.allowNoForwardsBypass()
                 && (MessagesController.getInstance(currentAccount).isPeerNoForwards(currentMessageObject.getDialogId())
-                || (currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.noforwards)
-                || currentMessageObject.hasRevealedExtendedMedia());
+                || (currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.noforwards))));
         final boolean protectedAvatar = HgramOcrProtection.isProtectedAvatar(avatarsDialogId,
                 avatarsDialogId != 0 && MessagesController.getInstance(currentAccount)
                         .isPeerNoForwardsWithOverride(avatarsDialogId));
@@ -21664,7 +21670,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 ? currentMessageObject.messageOwner.ttl : 0;
         return HgramOcrProtection.isCopyProtected(messageNoForwards, protectedAvatar, encryptedChat,
                 ttl, !secureDocuments.isEmpty(), isEmbedVideo,
-                NekoXConfig.disableFlagSecure || NaConfig.INSTANCE.getForceCopy().Bool());
+                HgramContentPolicy.allowNoForwardsBypass() || HgramContentPolicy.legacyGlobalFlagSecureDisabled());
     }
 
     private void runOcrForCurrentPhoto() {

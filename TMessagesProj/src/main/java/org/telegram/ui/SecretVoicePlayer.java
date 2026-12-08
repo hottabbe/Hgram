@@ -6,6 +6,7 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -36,6 +37,7 @@ import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -50,6 +52,8 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
+import org.telegram.messenger.hgram.privacy.HgramTtlMediaSaver;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
@@ -97,6 +101,7 @@ public class SecretVoicePlayer extends Dialog {
 
     private HintView2 hintView;
     private TextView closeButton;
+    private TextView saveButton;
 
     private EarListener earListener;
 
@@ -239,7 +244,7 @@ public class SecretVoicePlayer extends Dialog {
             WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR |
             WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS |
             WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION;
-        if (!BuildVars.DEBUG_PRIVATE_VERSION && !xyz.nextalone.nagram.hgram.HgramConfig.isAllowScreenshotsEnabled()) {
+        if (!BuildVars.DEBUG_PRIVATE_VERSION && !HgramContentPolicy.allowScreenshots() && !HgramContentPolicy.legacyGlobalFlagSecureDisabled()) {
             params.flags |= WindowManager.LayoutParams.FLAG_SECURE;
             AndroidUtilities.logFlagSecure();
         }
@@ -665,6 +670,10 @@ public class SecretVoicePlayer extends Dialog {
             containerView.removeView(closeButton);
             closeButton = null;
         }
+        if (saveButton != null) {
+            containerView.removeView(saveButton);
+            saveButton = null;
+        }
         closeButton = new TextView(context);
         closeButton.setTextColor(0xFFFFFFFF);
         closeButton.setTypeface(AndroidUtilities.bold());
@@ -680,6 +689,33 @@ public class SecretVoicePlayer extends Dialog {
             dismiss();
         });
         containerView.addView(closeButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER, 0, 0, 0, 18));
+
+        if (messageObject != null && HgramContentPolicy.canSaveTtlToGallery(messageObject)) {
+            saveButton = new TextView(context);
+            saveButton.setTextColor(0xFFFFFFFF);
+            saveButton.setTypeface(AndroidUtilities.bold());
+            if (Theme.isCurrentThemeDark()) {
+                saveButton.setBackground(Theme.createSimpleSelectorRoundRectDrawable(64, 0x20ffffff, 0x33ffffff));
+            } else {
+                saveButton.setBackground(Theme.createSimpleSelectorRoundRectDrawable(64, 0x2e000000, 0x44000000));
+            }
+            saveButton.setPadding(dp(12), dp(6), dp(12), dp(6));
+            ScaleStateListAnimator.apply(saveButton);
+            saveButton.setText(LocaleController.getString(R.string.HgramPrivacySaveMedia));
+            saveButton.setOnClickListener(v -> {
+                final Activity activity = AndroidUtilities.findActivity(getContext());
+                if (activity == null) {
+                    Toast.makeText(getContext(), LocaleController.getString(R.string.HgramPrivacyMediaUnavailable),
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                HgramTtlMediaSaver.save(activity, messageObject.currentAccount, messageObject,
+                        () -> Toast.makeText(getContext(),
+                                LocaleController.getString(R.string.HgramPrivacyMediaUnavailable),
+                                Toast.LENGTH_SHORT).show());
+            });
+            containerView.addView(saveButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER, 0, 0, 0, 62));
+        }
 
         if (!isOut && myCell != null && myCell.getMessageObject() != null && myCell.getMessageObject().messageOwner != null) {
             myCell.getMessageObject().messageOwner.media_unread = false;

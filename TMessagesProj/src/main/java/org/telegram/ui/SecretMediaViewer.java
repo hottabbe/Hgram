@@ -68,6 +68,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.media3.common.C;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -80,15 +81,19 @@ import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
+import org.telegram.messenger.hgram.privacy.HgramTtlMediaSaver;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
 import org.telegram.messenger.utils.WindowVisibilityManager;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.TextSelectionHelper;
@@ -112,8 +117,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Locale;
 
-import tw.nekomimi.nekogram.NekoXConfig;
-import xyz.nextalone.nagram.hgram.HgramConfig;
 
 public class SecretMediaViewer implements NotificationCenter.NotificationCenterDelegate, GestureDetector.OnGestureListener, GestureDetector.OnDoubleTapListener {
 
@@ -868,11 +871,16 @@ public class SecretMediaViewer implements NotificationCenter.NotificationCenterD
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitleRightMargin(dp(70));
         containerView.addView(actionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        saveMediaItem = actionBar.createMenu().addItem(save_media_item, R.drawable.msg_gallery);
+        saveMediaItem.setContentDescription(LocaleController.getString(R.string.HgramPrivacySaveMedia));
+        saveMediaItem.setVisibility(View.GONE);
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
                     closePhoto(true, false);
+                } else if (id == save_media_item) {
+                    saveCurrentMediaToGallery();
                 }
             }
         });
@@ -968,7 +976,7 @@ public class SecretMediaViewer implements NotificationCenter.NotificationCenterD
                 WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR |
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE |
                 WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
-        if (!NekoXConfig.disableFlagSecure && !HgramConfig.isAllowScreenshotsEnabled()) {
+        if (!HgramContentPolicy.allowScreenshots() && !HgramContentPolicy.legacyGlobalFlagSecureDisabled()) {
             windowLayoutParams.flags |= WindowManager.LayoutParams.FLAG_SECURE;
         }
         AndroidUtilities.logFlagSecure();
@@ -1372,6 +1380,9 @@ public class SecretMediaViewer implements NotificationCenter.NotificationCenterD
     private int wasNavigationBarColor;
     private boolean wasLightNavigationBar;
 
+    private static final int save_media_item = 1;
+
+    private ActionBarMenuItem saveMediaItem;
     private Runnable onClose;
     private boolean ignoreDelete;
 
@@ -1486,6 +1497,9 @@ public class SecretMediaViewer implements NotificationCenter.NotificationCenterD
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.didCreatedNewDeleteTask);
         currentDialogId = MessageObject.getPeerId(messageObject.messageOwner.peer_id);
         currentMessageObject = messageObject;
+        if (saveMediaItem != null) {
+            saveMediaItem.setVisibility(HgramContentPolicy.canSaveTtlToGallery(messageObject) ? View.VISIBLE : View.GONE);
+        }
         TLRPC.Document document = messageObject.getDocument();
         if (currentThumb != null) {
             currentThumb.release();
@@ -1976,6 +1990,25 @@ public class SecretMediaViewer implements NotificationCenter.NotificationCenterD
 
     public MessageObject getCurrentMessageObject() {
         return currentMessageObject;
+    }
+
+    private void saveCurrentMediaToGallery() {
+        final MessageObject messageObject = currentMessageObject;
+        if (messageObject == null || parentActivity == null
+                || !HgramContentPolicy.canSaveTtlToGallery(messageObject)) {
+            showMediaUnavailable();
+            return;
+        }
+        HgramTtlMediaSaver.save(parentActivity, currentAccount, messageObject,
+                this::showMediaUnavailable);
+    }
+
+    private void showMediaUnavailable() {
+        if (parentActivity == null) {
+            return;
+        }
+        Toast.makeText(parentActivity, LocaleController.getString(R.string.HgramPrivacyMediaUnavailable),
+                Toast.LENGTH_SHORT).show();
     }
 
     public boolean closePhoto(boolean animated, boolean byDelete) {

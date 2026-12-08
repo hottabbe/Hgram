@@ -76,11 +76,24 @@ public class HgramAntiPeekTemporaryTest {
     }
 
     @Test
+    public void staleToggleCannotActivateMaskAfterDisabling() {
+        HgramAntiPeek.setActive(false);
+        HgramConfig.setAntiPeekGestureEnabled(false);
+
+        HgramAntiPeek.toggle();
+
+        assertFalse(HgramAntiPeek.isActive());
+    }
+
+    @Test
     public void disabledGestureDoesNotRestore() {
         HgramAntiPeek.showTemporarily(5000L, null);
+        assertTrue(HgramAntiPeek.isTemporaryRevealActive());
         HgramConfig.setAntiPeekGestureEnabled(false);
-        HgramAntiPeek.stop();
+
         HgramAntiPeek.runTemporaryRestoreNowForTest();
+
         assertFalse(HgramAntiPeek.isActive());
+        assertFalse(HgramAntiPeek.isTemporaryRevealActive());
     }
 }

@@ -85,6 +85,7 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
@@ -2542,11 +2543,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             }
             final long dialogId = messageObject.getDialogId();
             final long docId = messageObject.getDocument() != null ? messageObject.getDocument().id : 0L;
-            final boolean noforwards = (
+            final boolean noforwards = !HgramContentPolicy.allowNoForwardsBypass() && (
                 dialogId < 0 && MessagesController.getInstance(currentAccount).isPeerNoForwards(dialogId) ||
                 MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) ||
                 messageObject.messageOwner.noforwards
-            ) && !NaConfig.INSTANCE.getForceCopy().Bool();
+            );
             if (noforwards != this.noforwards) {
                 this.noforwards = noforwards;
                 updatePlayerHeight();

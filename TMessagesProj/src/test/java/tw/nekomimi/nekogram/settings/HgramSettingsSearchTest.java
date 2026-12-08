@@ -8,6 +8,16 @@ import static org.junit.Assert.assertTrue;
 public class HgramSettingsSearchTest {
 
     @Test
+    public void privacyHistoryEntryIsSearchable() {
+        assertTrue(HgramSettingsSearch.matches(HgramSettingsSearch.ROW_PRIVACY_HISTORY,
+                "история", ""));
+        assertTrue(HgramSettingsSearch.matches(HgramSettingsSearch.ROW_PRIVACY_HISTORY,
+                "хранилище", ""));
+        assertTrue(HgramSettingsSearch.matches(HgramSettingsSearch.ROW_PRIVACY_HISTORY,
+                "history", ""));
+    }
+
+    @Test
     public void highRefreshBoostIsSearchable() {
         assertTrue(HgramSettingsSearch.matches(HgramSettingsSearch.ROW_HIGH_REFRESH_BOOST,
                 "refresh", null));

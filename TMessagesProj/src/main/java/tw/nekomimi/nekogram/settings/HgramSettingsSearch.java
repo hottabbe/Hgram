@@ -46,6 +46,7 @@ final class HgramSettingsSearch {
     static final int ROW_OCR_LONG_PRESS = 80;
     static final int ROW_OCR_MODELS = 81;
     static final int ROW_HIGH_REFRESH_BOOST = 82;
+    static final int ROW_PRIVACY_HISTORY = 90;
 
     private static final String HAPTIC_COMMON =
             "вибра вибро вибрация haptic feedback сила длительность";
@@ -134,6 +135,8 @@ final class HgramSettingsSearch {
                 return "ocr text tesseract модели models tessdata распознавание скачать download загрузка language языковые";
             case ROW_ANTI_PEEK:
                 return "antipeek peek anti-peek скрыть подглядывание подгляд маска переворот приватность privacy hide";
+            case ROW_PRIVACY_HISTORY:
+                return "приватность история удалённые сообщения deleted history edits правки метки labels ttl одноразовые хранилище storage очистка clear фильтр filter regex отфильтрованные свернуть скрыть collapse hide";
             case ROW_STT_ENGINE:
                 return "stt распознавание расшифровка vosk sherpa gigaam голос speech transcription engine движок";
             case ROW_VOSK_MODELS:

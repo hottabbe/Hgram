@@ -6078,7 +6078,35 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public static void saveFile(String fullPath, Context context, final int type, final String name, final String mime, final Utilities.Callback<Uri> onSaved, boolean showProgress) {
+        saveFileCore(fullPath, context, type, name, mime, onSaved, null, showProgress);
+    }
+
+    /**
+     * Opt-in variant for callers that own a temporary source file and need exactly one completion
+     * for success, failure and cancellation. Existing saveFile callers keep their success-only
+     * callback behaviour.
+     */
+    public static void saveFileWithResult(String fullPath, Context context, int type, String name,
+                                          String mime, Utilities.Callback2<Uri, Boolean> onFinished) {
+        saveFileWithResult(fullPath, context, type, name, mime, onFinished, true);
+    }
+
+    public static void saveFileWithResult(String fullPath, Context context, int type, String name,
+                                          String mime, Utilities.Callback2<Uri, Boolean> onFinished,
+                                          boolean showProgress) {
+        saveFileCore(fullPath, context, type, name, mime, null, onFinished, showProgress);
+    }
+
+    private static void finishSaveResult(Utilities.Callback2<Uri, Boolean> onFinished, Uri uri,
+                                         boolean success) {
+        if (onFinished != null) {
+            AndroidUtilities.runOnUIThread(() -> onFinished.run(uri, success));
+        }
+    }
+
+    private static void saveFileCore(String fullPath, Context context, final int type, final String name, final String mime, final Utilities.Callback<Uri> onSaved, final Utilities.Callback2<Uri, Boolean> onFinished, boolean showProgress) {
         if (fullPath == null || context == null) {
+            finishSaveResult(onFinished, null, false);
             return;
         }
 
@@ -6091,6 +6119,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
 
         if (file == null) {
+            finishSaveResult(onFinished, null, false);
             return;
         }
 
@@ -6172,6 +6201,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                 int fdint = (Integer) getInt.invoke(inputStream.getFD());
                                 if (AndroidUtilities.isInternalUri(fdint)) {
                                     AndroidUtilities.runOnUIThread(() -> SaveToDownloadReceiver.cancelNotification(notificationId));
+                                    finishSaveResult(onFinished, null, false);
                                     return;
                                 }
                             } catch (Throwable e) {
@@ -6211,8 +6241,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     if (result && onSaved != null) {
                         AndroidUtilities.runOnUIThread(() -> onSaved.run(uri));
                     }
+                    finishSaveResult(onFinished, result ? uri : null, result);
                 } catch (Exception e) {
                     FileLog.e(e);
+                    finishSaveResult(onFinished, null, false);
                 }
                 //if (finalProgress != null) {
                     AndroidUtilities.runOnUIThread(() -> {
@@ -6225,6 +6257,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     });
                 //}
             }).start();
+        } else {
+            finishSaveResult(onFinished, null, false);
         }
     }
 

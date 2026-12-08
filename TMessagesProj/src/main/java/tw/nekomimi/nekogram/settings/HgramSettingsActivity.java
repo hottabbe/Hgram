@@ -25,6 +25,8 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.hgram.privacy.HgramPrivacyConfig;
+import org.telegram.messenger.hgram.privacy.HgramPrivacySettingsActivity;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
@@ -33,11 +35,13 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.TextCheckCell;
+import org.telegram.ui.Cells.TextDetailSettingsCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.PasscodeActivity;
 
+import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 import xyz.nextalone.nagram.NaConfig;
 import xyz.nextalone.nagram.hgram.HgramAntiPeek;
@@ -124,6 +128,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     static final int ROW_OCR_LONG_PRESS = 80;
     static final int ROW_OCR_MODELS = 81;
     static final int ROW_HIGH_REFRESH_BOOST = 82;
+    static final int ROW_PRIVACY_HISTORY = 90;
     private static final int ROW_DOWNLOAD_THREADS_INFO = 34;
     private static final int ROW_SHORT_MERGE = 35;
     private static final int ROW_SHORT_MERGE_INFO = 36;
@@ -148,7 +153,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             ROW_HEADER_FEED, ROW_COMPACT_ALBUMS, ROW_SIMILAR_POST_DEDUPLICATION, ROW_CLEAN_FEED_FILTER, ROW_FEED_KEYWORDS,
             ROW_HEADER_AUDIO, ROW_AUTO_LOUDNESS,
             ROW_HEADER_RECOGNITION, ROW_OFFLINE_TRANSCRIPTION, ROW_STT_ENGINE, ROW_VOSK_MODELS, ROW_SHERPA_MODEL, ROW_SHERPA_DEVICE, ROW_GIGAAM_MODEL, ROW_GIGAAM_INFO,
-            ROW_HEADER_PRIVACY, ROW_ANTI_PEEK, ROW_ALLOW_SCREENSHOTS, ROW_DECOY_PASSCODE,
+            ROW_HEADER_PRIVACY, ROW_PRIVACY_HISTORY, ROW_ANTI_PEEK, ROW_ALLOW_SCREENSHOTS, ROW_DECOY_PASSCODE,
             ROW_HEADER_NETWORK, ROW_WEAK_NETWORK, ROW_DOWNLOAD_THREADS, ROW_UPLOAD_THREADS, ROW_FAST_HANDOVER,
             ROW_HEADER_OTHER, ROW_NOTIF_MEDIA_STYLE, ROW_NOTIFICATION_DEBOUNCE, ROW_FRAME_THROTTLING,
             ROW_HIGH_REFRESH_BOOST,
@@ -256,6 +261,10 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         }
         if (isToggle(position)) {
             HgramHaptics.play(view, HgramHapticProfile.PLACE_TOGGLES);
+        } else if (position == ROW_PRIVACY_HISTORY) {
+            HgramHaptics.play(view, HgramHapticProfile.PLACE_LIST_ITEMS);
+            presentFragment(new HgramPrivacySettingsActivity());
+            return;
         } else if (position == ROW_RESET_HGRAM_SETTINGS) {
             HgramHaptics.play(view, HgramHapticProfile.PLACE_LIST_ITEMS);
         }
@@ -605,6 +614,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     static int rowViewType(int row) {
         if (row == ROW_SEARCH_EMPTY || row == ROW_GIGAAM_INFO) return TYPE_INFO_PRIVACY;
+        if (row == ROW_PRIVACY_HISTORY) return TYPE_DETAIL_SETTINGS;
         if (row == ROW_HEADER_CHAT || row == ROW_HEADER_NETWORK || row == ROW_HEADER_RECOGNITION
                 || row == ROW_HEADER_FEED || row == ROW_HEADER_AUDIO || row == ROW_HEADER_PRIVACY
                 || row == ROW_HEADER_OTHER || row == ROW_HEADER_HAPTICS) {
@@ -675,6 +685,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             case ROW_GIGAAM_INFO: return gigaAmInfoText();
             case ROW_SHERPA_DEVICE: return LocaleController.getString(R.string.HgramSherpaDevice);
             case ROW_ANTI_PEEK: return LocaleController.getString(R.string.HgramRoadmapAntiPeek);
+            case ROW_PRIVACY_HISTORY: return LocaleController.getString(R.string.HgramPrivacySettingsTitle);
             case ROW_ALLOW_SCREENSHOTS: return LocaleController.getString(R.string.HgramAllowScreenshots);
             case ROW_DECOY_PASSCODE: return LocaleController.getString(R.string.HgramDecoyPasscode);
             case ROW_WEAK_NETWORK: return LocaleController.getString(R.string.HgramWeakNetwork);
@@ -740,6 +751,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             case ROW_OCR_MODELS: return ocrModelsStatusText();
             case ROW_SHERPA_DEVICE: return sherpaDeviceName();
             case ROW_ANTI_PEEK: return antiPeekStatusText();
+            case ROW_PRIVACY_HISTORY: return privacyHistoryStatus();
             case ROW_WEAK_NETWORK: return weakNetworkName();
             case ROW_NOTIF_MEDIA_STYLE: return notifMediaStyleName();
             case ROW_DECOY_PASSCODE: return LocaleController.getString(PasscodeHelper.isHgramDecoyConfigured() ? R.string.HgramConfigured : R.string.HgramNotConfigured);
@@ -776,6 +788,31 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         }
     }
 
+
+    private static String privacyHistoryStatus() {
+        final boolean ghost = NekoConfig.isGhostModeActive();
+        final boolean history = HgramPrivacyConfig.get(HgramPrivacyConfig.Flag.SAVE_DELETED)
+                || HgramPrivacyConfig.get(HgramPrivacyConfig.Flag.SAVE_EDITS);
+        if (ghost && history) {
+            return LocaleController.getString(R.string.HgramPrivacySettingsStatusBoth);
+        }
+        if (ghost) {
+            return LocaleController.getString(R.string.HgramPrivacySettingsStatusGhost);
+        }
+        if (history) {
+            return LocaleController.getString(R.string.HgramPrivacySettingsStatusHistory);
+        }
+        if (NaConfig.INSTANCE.getRegexFiltersEnabled().Bool()) {
+            return LocaleController.getString(R.string.HgramPrivacySettingsStatusFilters);
+        }
+        if (NaConfig.INSTANCE.getForceCopy().Bool()
+                || HgramConfig.isAllowScreenshotsEnabled()
+                || HgramPrivacyConfig.get(HgramPrivacyConfig.Flag.SAVE_TTL)
+                || NekoConfig.hideSponsoredMessage.Bool()) {
+            return LocaleController.getString(R.string.HgramPrivacySettingsStatusCustom);
+        }
+        return LocaleController.getString(R.string.HgramPrivacySettingsStatusOff);
+    }
 
     private String sttEngineStatus() {
         final String engine = HgramConfig.getSttEngine();
@@ -1251,6 +1288,13 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                             LocaleController.getString(R.string.HgramRoadmapAntiPeek),
                             antiPeekStatusText(), divider);
                     break;
+                case ROW_PRIVACY_HISTORY: {
+                    final TextDetailSettingsCell cell = (TextDetailSettingsCell) holder.itemView;
+                    cell.setTextAndValueAndIcon(
+                            LocaleController.getString(R.string.HgramPrivacySettingsTitle),
+                            privacyHistoryStatus(), R.drawable.icon_ghost, divider);
+                    break;
+                }
                 case ROW_HEADER_OTHER:
                     ((HeaderCell) holder.itemView).setText(LocaleController.getString(R.string.HgramHeaderOther));
                     break;
@@ -1863,6 +1907,9 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private void resetHgramSettingsAndRebuild() {
         invalidateSummarizerModelsRequest();
+        // This reset is intentionally limited to the legacy HgramConfig surface. The isolated
+        // privacy config and the local history archive are preserved; only the explicit
+        // clear-history sheet in HgramPrivacySettingsActivity deletes archived rows/media.
         HgramSettingsReset.run(new HgramSettingsReset.Host() {
             @Override
             public void resetConfig() {

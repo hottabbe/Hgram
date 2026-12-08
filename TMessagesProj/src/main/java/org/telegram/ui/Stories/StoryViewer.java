@@ -67,7 +67,9 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.FlagSecureReason;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.messenger.video.VideoPlayerHolderBase;
 import org.telegram.tgnet.TLRPC;
@@ -75,7 +77,6 @@ import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.ActionBar.AdjustPanLayoutHelper;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
-import xyz.nextalone.nagram.hgram.HgramConfig;
 import org.telegram.ui.ArticleViewer;
 import org.telegram.ui.Cells.ChatActionCell;
 import org.telegram.ui.Cells.ChatMessageCell;
@@ -2896,7 +2897,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         if (BuildVars.DEBUG_PRIVATE_VERSION) {
             return;
         }
-        allowScreenshots = HgramConfig.isAllowScreenshotsEnabled() || !isShowing || allowScreenshots;
+        allowScreenshots = HgramContentPolicy.allowScreenshots() || HgramContentPolicy.legacyGlobalFlagSecureDisabled() || !isShowing || allowScreenshots;
         if (this.allowScreenshots != allowScreenshots) {
             this.allowScreenshots = allowScreenshots;
 
@@ -2909,8 +2910,10 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             if (ATTACH_TO_FRAGMENT) {
                 if (fragment.getParentActivity() != null) {
                     if (allowScreenshots) {
-                        fragment.getParentActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-                        AndroidUtilities.logFlagSecure();
+                        if (!FlagSecureReason.isSecuredNow(fragment.getParentActivity().getWindow())) {
+                            fragment.getParentActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                            AndroidUtilities.logFlagSecure();
+                        }
                     } else {
                         fragment.getParentActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
                         AndroidUtilities.logFlagSecure();

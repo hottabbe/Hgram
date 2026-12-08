@@ -3,20 +3,30 @@ package org.telegram.messenger;
 import android.view.Window;
 import android.view.WindowManager;
 
-import java.util.HashMap;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
 
-import tw.nekomimi.nekogram.NekoXConfig;
-import xyz.nextalone.nagram.hgram.HgramConfig;
+import java.util.HashMap;
 
 public class FlagSecureReason {
 
-    private static HashMap<Window, Integer> currentSecureReasons;
+    private static HashMap<Window, SecureCounts> currentSecureReasons;
 
     private final Window window;
+    private final boolean contentReason;
     private final FlagSecureCondition condition;
 
     public FlagSecureReason(Window window, FlagSecureCondition condition) {
+        this(window, true, condition);
+    }
+
+    /**
+     * @param contentReason {@code true} for chat/media/content restrictions that the screenshot
+     *                      preference may relax; {@code false} for passcode/payment/security
+     *                      reasons that must never be cleared by that preference.
+     */
+    public FlagSecureReason(Window window, boolean contentReason, FlagSecureCondition condition) {
         this.window = window;
+        this.contentReason = contentReason;
         this.condition = condition;
     }
 
@@ -51,12 +61,18 @@ public class FlagSecureReason {
             currentSecureReasons = new HashMap<>();
         }
 
-        Integer count = currentSecureReasons.get(window);
-        int newCount = Math.max(0, (count == null ? 0 : count) + add);
-        if (newCount <= 0) {
+        SecureCounts counts = currentSecureReasons.get(window);
+        if (counts == null) {
+            counts = new SecureCounts();
+        }
+        counts.total = Math.max(0, counts.total + add);
+        if (!contentReason) {
+            counts.security = Math.max(0, counts.security + add);
+        }
+        if (counts.total <= 0) {
             currentSecureReasons.remove(window);
         } else {
-            currentSecureReasons.put(window, newCount);
+            currentSecureReasons.put(window, counts);
         }
 
         updateWindowSecure(window);
@@ -77,8 +93,16 @@ public class FlagSecureReason {
     }
 
     public static boolean isSecuredNow(Window window) {
-        return currentSecureReasons != null && currentSecureReasons.get(window) != null
-                && !NekoXConfig.disableFlagSecure && !HgramConfig.isAllowScreenshotsEnabled();
+        final SecureCounts counts = currentSecureReasons == null ? null : currentSecureReasons.get(window);
+        if (counts == null) {
+            return false;
+        }
+        if (counts.security > 0) {
+            return true;
+        }
+        return counts.total > 0
+                && !HgramContentPolicy.allowScreenshots()
+                && !HgramContentPolicy.legacyGlobalFlagSecureDisabled();
     }
 
     public static void refresh(Window window) {
@@ -89,4 +113,8 @@ public class FlagSecureReason {
         boolean run();
     }
 
+    private static final class SecureCounts {
+        int total;
+        int security;
+    }
 }

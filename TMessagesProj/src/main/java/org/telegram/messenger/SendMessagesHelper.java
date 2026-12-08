@@ -58,6 +58,7 @@ import org.telegram.messenger.utils.EphemeralMessagesHelper;
 import org.telegram.messenger.utils.tlutils.AmountUtils;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.RequestDelegate;
@@ -1799,6 +1800,131 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         return true;
     }
 
+    private boolean sendHgramLocalCopy(
+            MessageObject messageObject,
+            long peer,
+            boolean forwardFromMyName,
+            boolean hideCaption,
+            boolean notify,
+            int scheduleDate,
+            int scheduleRepeatPeriod,
+            MessageObject replyToTopMsg,
+            long payStars,
+            long monoForumPeerId,
+            MessageSuggestionParams suggestionParams
+    ) {
+        if (messageObject == null || messageObject.messageOwner == null
+                || !HgramContentPolicy.shouldUseLocalCopy(messageObject)) {
+            return false;
+        }
+        final TLRPC.Message owner = messageObject.messageOwner;
+        final String mediaPath = resolveHgramArchivedPath(messageObject);
+        final String caption = hideCaption ? null : owner.message;
+        final ArrayList<TLRPC.MessageEntity> entities = hideCaption ? null : owner.entities;
+        final TLRPC.Chat chat = peer < 0 ? getMessagesController().getChat(-peer) : null;
+        if (chat != null && !ChatObject.canSendMessages(chat)) {
+            showHgramCopyUnavailable();
+            return false;
+        }
+
+        if (messageObject.isVideo() || messageObject.isRoundVideo()) {
+            if (!ChatObject.canSendVideo(chat) || TextUtils.isEmpty(mediaPath)
+                    || mediaPath.endsWith(".enc")) {
+                showHgramCopyUnavailable();
+                return false;
+            }
+            prepareSendingVideo(AccountInstance.getInstance(currentAccount), mediaPath, null,
+                    null, null, peer, null, replyToTopMsg, null, null, entities, 0, null,
+                    notify, scheduleDate, scheduleRepeatPeriod, false, false, caption, null,
+                    0, payStars, monoForumPeerId, suggestionParams, owner.invert_media);
+            return true;
+        }
+        if (owner.media instanceof TLRPC.TL_messageMediaPhoto) {
+            if (!ChatObject.canSendPhoto(chat) || TextUtils.isEmpty(mediaPath)
+                    || mediaPath.endsWith(".enc")) {
+                showHgramCopyUnavailable();
+                return false;
+            }
+            prepareSendingPhoto(AccountInstance.getInstance(currentAccount), mediaPath, null,
+                    null, peer, null, replyToTopMsg, null, null, entities, null, null, 0,
+                    null, null, notify, scheduleDate, scheduleRepeatPeriod, 0, false, caption,
+                    null, 0, payStars, monoForumPeerId, suggestionParams);
+            return true;
+        }
+        if (messageObject.getDocument() != null) {
+            if (!ChatObject.canSendDocument(chat) || TextUtils.isEmpty(mediaPath)
+                    || mediaPath.endsWith(".enc")) {
+                showHgramCopyUnavailable();
+                return false;
+            }
+            final ArrayList<String> paths = new ArrayList<>();
+            paths.add(mediaPath);
+            final String mime = messageObject.getDocument().mime_type;
+            prepareSendingDocuments(AccountInstance.getInstance(currentAccount), paths, null,
+                    null, caption, entities, mime, peer, null, replyToTopMsg, null, null, null,
+                    notify, scheduleDate, scheduleRepeatPeriod, null, null, 0,
+                    owner.invert_media, payStars, monoForumPeerId, suggestionParams, null, null,
+                    null, false);
+            return true;
+        }
+        if ((messageObject.type == MessageObject.TYPE_TEXT
+                || messageObject.type == MessageObject.TYPE_EMOJIS
+                || messageObject.type == MessageObject.TYPE_ARTICLE)
+                && !TextUtils.isEmpty(messageObject.messageText)) {
+            final TLRPC.WebPage webPage = owner.media instanceof TLRPC.TL_messageMediaWebPage
+                    ? owner.media.webpage : null;
+            final SendMessageParams params = SendMessageParams.of(
+                    messageObject.messageText.toString(), peer, null, replyToTopMsg, webPage,
+                    false, owner.entities, null, null, notify, scheduleDate,
+                    scheduleRepeatPeriod, null, false);
+            params.payStars = payStars;
+            params.monoForumPeer = monoForumPeerId;
+            params.suggestionParams = suggestionParams;
+            params.quick_reply_shortcut = messageObject.getQuickReplyName();
+            params.quick_reply_shortcut_id = messageObject.getQuickReplyId();
+            sendMessage(params);
+            return true;
+        }
+        showHgramCopyUnavailable();
+        return false;
+    }
+
+    private String resolveHgramArchivedPath(MessageObject messageObject) {
+        final TLRPC.Message owner = messageObject.messageOwner;
+        if (!TextUtils.isEmpty(owner.attachPath)) {
+            final File attach = new File(owner.attachPath);
+            if (attach.exists() && attach.length() > 0) {
+                return attach.getAbsolutePath();
+            }
+        }
+        try {
+            final File file = FileLoader.getInstance(currentAccount).getPathToMessage(owner);
+            if (file != null && file.exists() && file.length() > 0) {
+                return file.getAbsolutePath();
+            }
+            if (messageObject.getDocument() != null) {
+                final File document = FileLoader.getInstance(currentAccount)
+                        .getPathToAttach(messageObject.getDocument(), null, true);
+                if (document != null && document.exists() && document.length() > 0) {
+                    return document.getAbsolutePath();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private void showHgramCopyUnavailable() {
+        AndroidUtilities.runOnUIThread(() -> {
+            if (ApplicationLoader.applicationContext == null) {
+                return;
+            }
+            Toast.makeText(ApplicationLoader.applicationContext,
+                    LocaleController.getString(R.string.HgramPrivacyCopyUnavailable),
+                    Toast.LENGTH_SHORT).show();
+        });
+    }
+
     protected void processSentMessage(int id) {
         int prevSize = unsentMessages.size();
         unsentMessages.remove(id);
@@ -2268,6 +2394,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (messages == null || messages.isEmpty()) {
             return 0;
         }
+        final ArrayList<MessageObject> originalMessages = messages;
         int sendResult = 0;
         long myId = getUserConfig().getClientUserId();
         boolean isChannel = false;
@@ -2291,8 +2418,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 currentPayStars = DialogObject.getMessagesStarsPrice(getMessagesController().isUserContactBlocked(peer));
             }
             if (currentPayStars != payStars) {
-                AlertsCreator.ensurePaidMessageConfirmation(currentAccount, peer, Math.max(1, messages.size()), newPayStars -> {
-                    sendMessage(messages, peer, forwardFromMyName, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTopMsg, video_timestamp, newPayStars, monoForumPeerId, suggestionParams);
+                AlertsCreator.ensurePaidMessageConfirmation(currentAccount, peer, Math.max(1, originalMessages.size()), newPayStars -> {
+                    sendMessage(originalMessages, peer, forwardFromMyName, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTopMsg, video_timestamp, newPayStars, monoForumPeerId, suggestionParams);
                 });
                 return 0;
             }
@@ -2332,6 +2459,26 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 canSendVoiceRound = ChatObject.canSendRoundVideo(chat);
                 canSendVoiceMessages = ChatObject.canSendVoice(chat);
                 canSendMusic = ChatObject.canSendMusic(chat);
+            }
+
+            final ArrayList<MessageObject> forwardedMessages = new ArrayList<>(messages.size());
+            boolean hasLocalCopies = false;
+            for (int i = 0; i < messages.size(); i++) {
+                final MessageObject messageObject = messages.get(i);
+                if (messageObject != null && HgramContentPolicy.shouldUseLocalCopy(messageObject)) {
+                    hasLocalCopies = true;
+                    sendHgramLocalCopy(messageObject, peer, forwardFromMyName, hideCaption, notify,
+                            scheduleDate, scheduleRepeatPeriod, replyToTopMsg, payStars,
+                            monoForumPeerId, suggestionParams);
+                } else {
+                    forwardedMessages.add(messageObject);
+                }
+            }
+            if (hasLocalCopies) {
+                if (forwardedMessages.isEmpty()) {
+                    return 0;
+                }
+                messages = forwardedMessages;
             }
 
             LongSparseArray<Long> groupsMap = new LongSparseArray<>();

@@ -128,6 +128,8 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
+import org.telegram.messenger.hgram.privacy.HgramPrivacyConfig;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -2194,6 +2196,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private Paint roundVideoPipPaint;
 
     private FlagSecureReason flagSecure;
+    private FlagSecureReason flagSecurePaid;
 
     public boolean makeVisibleAfterChange;
 
@@ -6461,6 +6464,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (flagSecure != null) {
             flagSecure.detach();
         }
+        if (flagSecurePaid != null) {
+            flagSecurePaid.detach();
+        }
         if (currentNameStatusDrawable != null) {
             currentNameStatusDrawable.detach();
         }
@@ -6588,6 +6594,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         reactionsLayoutInBubble.onAttachToWindow();
         if (flagSecure != null) {
             flagSecure.attach();
+        }
+        if (flagSecurePaid != null) {
+            flagSecurePaid.attach();
         }
         if (groupMedia != null) {
             groupMedia.onAttachedToWindow();
@@ -7025,7 +7034,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 drawSideButton = checkNeedDrawShareButton(messageObject) ? 2 : 0;
             } else if (messageObject.searchType == ChatActivity.SEARCH_MY_MESSAGES) {
                 drawSideButton = 0;
-            } else if (MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) || (messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !NekoXConfig.disableFlagSecure)) {
+            } else if (MessagesController.getInstance(currentAccount).isPeerNoForwardsWithOverride(messageObject.getDialogId()) || (messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !HgramContentPolicy.allowNoForwardsBypass())) {
                 drawSideButton = 0;
                 if (isPinnedChat && !isRepliesChat && !messageObject.isSponsored()) {
                     if (currentMessagesGroup != null && currentPosition != null) {
@@ -8849,7 +8858,15 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                             } else {
                                 boolean photoExist = messageObject.mediaExists;
                                 String fileName = FileLoader.getAttachFileName(currentPhotoObject);
-                                if (hasGamePreview || photoExist || DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject) || FileLoader.getInstance(currentAccount).isLoadingFile(fileName) || currentMessageObject.isSponsored()) {
+                                String hgramArchivedPhoto = currentMessageObject.isHgramDeleted
+                                        ? currentMessageObject.hgramMediaPath : null;
+                                if (!TextUtils.isEmpty(hgramArchivedPhoto) && new File(hgramArchivedPhoto).isFile()) {
+                                    // Hgram Privacy Hook: per-message archived photo, so the bubble
+                                    // still works after the cache file is gone. No global path DB.
+                                    photoNotSet = false;
+                                    photoImage.setImage(ImageLocation.getForPath(hgramArchivedPhoto),
+                                            currentPhotoFilter, (Drawable) null, "jpg", messageObject, 0);
+                                } else if (hasGamePreview || photoExist || DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject) || FileLoader.getInstance(currentAccount).isLoadingFile(fileName) || currentMessageObject.isSponsored()) {
                                     photoNotSet = false;
                                     if (currentPhotoLocation != null) {
                                         photoImage.setImage(currentPhotoLocation, currentPhotoFilter, currentPhotoThumbLocation, currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
@@ -11214,19 +11231,27 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (window != null) {
                 flagSecure = new FlagSecureReason(window, () ->
                         !NekoXConfig.disableFlagSecure && currentMessageObject != null && currentMessageObject.messageOwner != null && (
-                        currentMessageObject.type == MessageObject.TYPE_PAID_MEDIA && (groupMedia == null || !groupMedia.hidden) ||
                         currentMessageObject.messageOwner.noforwards && !currentMessageObject.isEphemeral() ||
-                        currentMessageObject.isVoiceOnce() ||
+                        currentMessageObject.isVoiceOnce()
+                    )
+                );
+                flagSecurePaid = new FlagSecureReason(window, false, () ->
+                        currentMessageObject != null && currentMessageObject.messageOwner != null && (
+                        currentMessageObject.type == MessageObject.TYPE_PAID_MEDIA && (groupMedia == null || !groupMedia.hidden) ||
                         currentMessageObject.hasRevealedExtendedMedia()
                     )
                 );
                 if (attachedToWindow) {
                     flagSecure.attach();
+                    flagSecurePaid.attach();
                 }
             }
         }
         if (flagSecure != null) {
             flagSecure.invalidate();
+        }
+        if (flagSecurePaid != null) {
+            flagSecurePaid.invalidate();
         }
     }
 
@@ -16330,6 +16355,44 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
      * before a cell lays it out (RichWidgetBlock#estimateSafeArea).
      */
     public static String timeString(MessageObject current, MessageObject message, boolean edited, int editDate, boolean[] needDrawEditedIcon) {
+        final String editedMark = effectiveHgramEditedMark();
+        String base = timeStringBase(current, message, edited, editDate, needDrawEditedIcon, editedMark);
+        if (base == null || base.isEmpty() || !current.isHgramDeleted) {
+            return base;
+        }
+        final String deletedMark = hgramMark(
+                HgramPrivacyConfig.getDeletedMark(), getString(R.string.HgramPrivacyDeletedMarkDefault));
+        return deletedMark.isEmpty() ? base : deletedMark + " · " + base;
+    }
+
+    /** Privacy label precedence: explicit privacy mark, then legacy Hgram custom mark, then default. */
+    private static String effectiveHgramEditedMark() {
+        String privacy = sanitizeHgramMark(HgramPrivacyConfig.getEditedMark());
+        if (!privacy.isEmpty()) {
+            return privacy;
+        }
+        String legacy = sanitizeHgramMark(NaConfig.INSTANCE.getCustomEditedMessage().String());
+        return legacy.isEmpty() ? getString(R.string.HgramPrivacyEditedMarkDefault) : legacy;
+    }
+
+    private static String hgramMark(String configured, String fallback) {
+        String mark = sanitizeHgramMark(configured);
+        return mark.isEmpty() ? sanitizeHgramMark(fallback) : mark;
+    }
+
+    /** Marks are single-line and bounded so the time pill cannot wrap or cover the message. */
+    private static String sanitizeHgramMark(String value) {
+        if (value == null) {
+            return "";
+        }
+        String mark = value.replace('\n', ' ').replace('\r', ' ').trim();
+        if (mark.length() > 24) {
+            mark = mark.substring(0, 24);
+        }
+        return mark;
+    }
+
+    private static String timeStringBase(MessageObject current, MessageObject message, boolean edited, int editDate, boolean[] needDrawEditedIcon, String editedMark) {
         if (current.notime || current.isSponsored() || current.isQuickReply() || current.isWelcomeMessage()) {
             return "";
         } else if (current.scheduled && current.messageOwner.date == 0x7FFFFFFE) {
@@ -16351,8 +16414,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (needDrawEditedIcon[0]) {
                 return LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
             } else {
-                String customStr = NaConfig.INSTANCE.getCustomEditedMessage().String();
-                return (customStr.isEmpty() ? getString(R.string.EditedMessage) : customStr) + " " + LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
+                return editedMark + " " + LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
             }
         } else if (current.isSaved && current.messageOwner.fwd_from != null && (current.messageOwner.fwd_from.date != 0 || current.messageOwner.fwd_from.saved_date != 0)
                 // A widget keeps its time alone in Saved Messages: the pill over its corner stays short.
@@ -16489,6 +16551,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
         }
         timeTextWidth = timeWidth = (int) Math.ceil(Theme.chat_timePaint.measureText(currentTimeString, 0, currentTimeString == null ? 0 : currentTimeString.length()));
+        // Hgram Privacy Hook: a long custom mark must never overlap the message or push the
+        // bubble layout past the screen. Single-line, bounded, ellipsized before width is used.
+        final int hgramMaxTimeWidth = dp(170);
+        if (timeTextWidth > hgramMaxTimeWidth && currentTimeString != null) {
+            currentTimeString = TextUtils.ellipsize(currentTimeString, Theme.chat_timePaint, hgramMaxTimeWidth, TextUtils.TruncateAt.END);
+            timeTextWidth = timeWidth = (int) Math.ceil(Theme.chat_timePaint.measureText(
+                    currentTimeString, 0, currentTimeString.length()));
+        }
         if (currentMessageObject.scheduled && currentMessageObject.messageOwner.date == 0x7FFFFFFE || currentMessageObject.notime) {
             timeWidth -= dp(8);
         }
@@ -16632,7 +16702,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     protected boolean checkNeedDrawShareButton(MessageObject messageObject) {
         if (NaConfig.INSTANCE.getHideSideShareButton().Bool()) return false;
         if (isReportChat) return false;
-        if (currentMessageObject.deleted && !currentMessageObject.deletedByThanos) return false;
+        if (currentMessageObject.deleted && !currentMessageObject.isHgramDeleted && !currentMessageObject.deletedByThanos) return false;
         if (currentMessageObject.isSponsored()) return false;
         if (currentMessageObject.isEphemeral()) return false;
         if (currentMessagesGroup != null && currentPosition != null) {
@@ -19633,7 +19703,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             Choreographer60FpsContent.getInstance().removeFrameCallback(invalidateOutboundsRunnable);
         }
 
-        if ((currentNameStatusDrawable != null || currentNameEmojiStatusDrawable != null || topicButton != null && (drawTopic || transitionParams.animateDrawTopic)) && drawNameLayout && nameLayout != null && (currentPosition == null || currentPosition.minX == 0 && currentPosition.minY == 0) && !(currentMessageObject.deleted && !drawingToBitmap && currentMessagesGroup != null && currentMessagesGroup.messages.size() >= 1)) {
+        if ((currentNameStatusDrawable != null || currentNameEmojiStatusDrawable != null || topicButton != null && (drawTopic || transitionParams.animateDrawTopic)) && drawNameLayout && nameLayout != null && (currentPosition == null || currentPosition.minX == 0 && currentPosition.minY == 0) && !(currentMessageObject.deleted && !currentMessageObject.isHgramDeleted && !drawingToBitmap && currentMessagesGroup != null && currentMessagesGroup.messages.size() >= 1)) {
             int color;
             float nameX, nameY;
             if (currentMessageObject.shouldDrawWithoutBackground()) {
@@ -20631,7 +20701,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         lastNamesAnimationTime = newAnimationTime;
 
-        if (currentMessageObject.deleted && !drawingToBitmap && currentMessagesGroup != null && currentMessagesGroup.messages.size() >= 1) {
+        if (currentMessageObject.deleted && !currentMessageObject.isHgramDeleted && !drawingToBitmap && currentMessagesGroup != null && currentMessagesGroup.messages.size() >= 1) {
             return;
         }
 
@@ -22421,7 +22491,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             drawCommentLayout(canvas, alpha);
         }
 
-        if (captionLayout == null || selectionOnly && links.isEmpty() || (currentMessageObject.deleted && !drawingToBitmap && currentPosition != null) || alpha == 0) {
+        if (captionLayout == null || selectionOnly && links.isEmpty() || (currentMessageObject.deleted && !currentMessageObject.isHgramDeleted && !drawingToBitmap && currentPosition != null) || alpha == 0) {
             return;
         }
         setupTextColors();
@@ -22767,7 +22837,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private void drawTimeInternal(Canvas canvas, float alpha, boolean fromParent, float timeX, StaticLayout timeLayout, float timeWidth, boolean drawSelectionBackground) {
-        if ((!drawTime || groupPhotoInvisible) && shouldDrawTimeOnMedia() || timeLayout == null || (currentMessageObject.deleted && currentPosition != null) || currentMessageObject.type == MessageObject.TYPE_PHONE_CALL) {
+        if ((!drawTime || groupPhotoInvisible) && shouldDrawTimeOnMedia() || timeLayout == null || (currentMessageObject.deleted && !currentMessageObject.isHgramDeleted && currentPosition != null) || currentMessageObject.type == MessageObject.TYPE_PHONE_CALL) {
             return;
         }
         if (currentMessageObject.type == MessageObject.TYPE_ROUND_VIDEO) {

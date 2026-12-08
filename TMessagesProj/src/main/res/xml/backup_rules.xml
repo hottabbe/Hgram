@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Legacy Auto Backup rules (API 23-30). Keep the isolated Hgram archive out of cloud backups. -->
+<full-backup-content>
+    <exclude domain="database" path="hgram_history.db" />
+    <exclude domain="database" path="hgram_history.db-wal" />
+    <exclude domain="database" path="hgram_history.db-shm" />
+    <exclude domain="database" path="hgram_history.db-journal" />
+    <exclude domain="file" path="hgram_history_media/" />
+</full-backup-content>

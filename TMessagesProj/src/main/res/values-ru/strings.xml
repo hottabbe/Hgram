@@ -408,7 +408,7 @@
     <string name="HgramNotifMediaStyleCustom">Своё изображение</string>
     <string name="HgramResetSettings">Сбросить настройки Hgram</string>
     <string name="HgramResetSettingsTitle">Сбросить настройки Hgram?</string>
-    <string name="HgramResetSettingsMessage">Все настройки Hgram вернутся к значениям по умолчанию. Скрытые чаты, код-пароли, ярлыки и кеш не изменятся.</string>
+    <string name="HgramResetSettingsMessage">Старые настройки Hgram вернутся к значениям по умолчанию. Приватность и история, скрытые чаты, код-пароли, ярлыки и кеш не изменятся.</string>
     <string name="HgramResetSettingsDone">Настройки Hgram сброшены</string>
     <string name="HgramSearchHint">Поиск по настройкам</string>
     <string name="HgramSearchNoResults">Ничего не найдено</string>
@@ -591,4 +591,73 @@
     <string name="HgramTactileTapCount">Продолжайте стучать · %1$d/%2$d</string>
     <string name="HgramTactilePercent">%1$d%%</string>
     <string name="HgramTactileMs">%1$d мс</string>
+
+    <string name="HgramPrivacySettingsTitle">Приватность и история</string>
+    <string name="HgramPrivacySettingsHint">Удалённые сообщения, история изменений, показ отфильтрованных сообщений и очистка хранилища.</string>
+    <string name="HgramPrivacySettingsStatusOff">Выключено</string>
+    <string name="HgramPrivacySettingsStatusGhost">Режим призрака включён</string>
+    <string name="HgramPrivacySettingsStatusHistory">Удалённые сообщения сохраняются</string>
+    <string name="HgramPrivacySettingsStatusBoth">Призрак включён · история включена</string>
+    <string name="HgramPrivacySettingsStatusFilters">Фильтры включены</string>
+    <string name="HgramPrivacySettingsStatusCustom">Настроено</string>
+    <string name="HgramPrivacyMasterOff">Сначала включите основной переключатель</string>
+
+    <string name="HgramPrivacyHistoryHeader">История и удалённые</string>
+    <string name="HgramPrivacySaveDeleted">Сохранять удалённые сообщения</string>
+    <string name="HgramPrivacySaveDeletedInfo">Сохранять сообщения после удаления, включая посты в каналах.</string>
+    <string name="HgramPrivacySavePrivate">Личные чаты</string>
+    <string name="HgramPrivacySaveGroups">Группы</string>
+    <string name="HgramPrivacySaveChannels">Каналы</string>
+    <string name="HgramPrivacyIgnoreOwnDeletes">Не сохранять свои удаления</string>
+    <string name="HgramPrivacySaveEdits">Сохранять историю изменений</string>
+    <string name="HgramPrivacySaveMedia">Сохранить медиа</string>
+    <string name="HgramPrivacySaveDeletedMedia">Сохранять медиа удалённых</string>
+    <string name="HgramPrivacySaveMediaInfo">Сохранять локальные копии фото, видео и файлов из удалённых сообщений.</string>
+    <string name="HgramPrivacyKeepAfterKick">Сохранять чаты после кика или бана</string>
+    <string name="HgramPrivacyDeletedMark">Метка удалённых сообщений</string>
+    <string name="HgramPrivacyEditedMark">Метка изменённых сообщений</string>
+    <string name="HgramPrivacyDeletedMarkDefault">удалено</string>
+    <string name="HgramPrivacyEditedMarkDefault">изменено</string>
+    <string name="HgramPrivacyMarkUseDefault">По умолчанию</string>
+    <string name="HgramPrivacyMarkPreview">Предпросмотр: %1$s</string>
+    <string name="HgramPrivacyMarkHint">Показывается перед временем сообщения. Оставьте пустым для стандартной метки.</string>
+    <string name="HgramPrivacyMarkSaved">Метка сохранена</string>
+    <string name="HgramPrivacyHistoryInfo">Сохранённые сообщения и правки остаются только на этом устройстве. Метки видны в чатах.</string>
+
+    <string name="HgramPrivacyContentHeader">Контент</string>
+    <string name="HgramPrivacySaveTtl">Сохранять одноразовые медиа</string>
+    <string name="HgramPrivacySaveTtlInfo">Сохранять фото, видео и голосовые с просмотром один раз.</string>
+    <string name="HgramPrivacyFilterMode">Отфильтрованные сообщения</string>
+    <string name="HgramPrivacyFilterModeInfo">Правила задаются в настройках Neko → Experimental → Regex-фильтры. Здесь выбирается, как показывать подходящие сообщения в чатах.</string>
+    <string name="HgramPrivacyFilterModeCollapse">Сворачивать</string>
+    <string name="HgramPrivacyFilterModeHide">Скрывать</string>
+    <string name="HgramPrivacyContentInfo">Эти параметры действуют только в этом клиенте. Призрак, Force copy, скриншоты и реклама остаются на своих исходных переключателях.</string>
+
+    <string name="HgramPrivacyStorageHeader">Хранилище истории</string>
+    <string name="HgramPrivacyStorageSize">Занято</string>
+    <string name="HgramPrivacyStorageLoading">Подсчёт…</string>
+    <string name="HgramPrivacyStorageInfo">Включает базу сообщений, WAL/SHM-файлы и сохранённые медиа.</string>
+    <string name="HgramPrivacyClearHistory">Очистить историю</string>
+    <string name="HgramPrivacyClearHistoryInfo">Удалить сохранённые удалённые сообщения, историю изменений и их медиа.</string>
+    <string name="HgramPrivacyClearOlder30">Старше 30 дней</string>
+    <string name="HgramPrivacyClearAll">Очистить всё</string>
+    <string name="HgramPrivacyClearConfirmTitle">Очистить историю?</string>
+    <string name="HgramPrivacyClearConfirmOlder">Удалить сохранённые сообщения и медиа старше 30 дней для этого аккаунта?</string>
+    <string name="HgramPrivacyClearConfirmAll">Удалить все сохранённые сообщения, историю изменений и медиа для этого аккаунта? Это действие необратимо.</string>
+    <string name="HgramPrivacyClearing">Очистка…</string>
+    <string name="HgramPrivacyCleared">История очищена</string>
+    <string name="HgramPrivacyClearFailed">Не удалось очистить историю</string>
+    <string name="HgramPrivacyHistoryLoadError">Не удалось загрузить данные истории</string>
+
+    <string name="HgramPrivacyFilterCollapsed">Свёрнуто</string>
+
+    <string name="HgramPrivacyEditHistory">История изменений</string>
+    <string name="HgramPrivacyEditOriginal">Оригинал</string>
+    <string name="HgramPrivacyEditRevision">Правка #%1$d</string>
+    <string name="HgramPrivacyEditCurrent">Текущая</string>
+    <string name="HgramPrivacyEditCopied">Версия скопирована</string>
+    <string name="HgramPrivacyEditMedia">Медиа</string>
+    <string name="HgramPrivacyEditVersionCount">Версий: %1$d</string>
+    <string name="HgramPrivacyMediaUnavailable">Медиа недоступно</string>
+    <string name="HgramPrivacyCopyUnavailable">Копирование недоступно</string>
 </resources>

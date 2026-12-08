@@ -1,7 +1,7 @@
 package xyz.nextalone.nagram.hgram;
 
 import org.telegram.messenger.MessageObject;
-import tw.nekomimi.nekogram.NekoConfig;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
 
 /** Single decision point for hiding Telegram-sponsored messages. */
 public final class HgramAdsFilter {
@@ -14,7 +14,7 @@ public final class HgramAdsFilter {
             return false;
         }
         return shouldHide(message.messageOwner.hide, message.isSponsored(),
-                NekoConfig.hideSponsoredMessage.Bool());
+                isHideSponsoredEnabled());
     }
 
     /** Pure form used by unit tests; ordinary channel ads are intentionally not included. */
@@ -23,6 +23,6 @@ public final class HgramAdsFilter {
     }
 
     public static boolean isHideSponsoredEnabled() {
-        return NekoConfig.hideSponsoredMessage.Bool();
+        return HgramContentPolicy.hideSponsored();
     }
 }

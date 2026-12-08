@@ -41,6 +41,7 @@ final class HgramSettingsHints {
     static final int ROW_OCR_LONG_PRESS = 80;
     static final int ROW_OCR_MODELS = 81;
     static final int ROW_HIGH_REFRESH_BOOST = 82;
+    static final int ROW_PRIVACY_HISTORY = 90;
 
     private HgramSettingsHints() {
     }
@@ -65,6 +66,7 @@ final class HgramSettingsHints {
             case ROW_FAST_HANDOVER: return R.string.HgramHintFastHandover;
             case ROW_DECOY_PASSCODE: return R.string.HgramHintDecoyPasscode;
             case ROW_ANTI_PEEK: return R.string.HgramHintAntiPeek;
+            case ROW_PRIVACY_HISTORY: return R.string.HgramPrivacySettingsHint;
             case ROW_ALLOW_SCREENSHOTS: return R.string.HgramHintAllowScreenshots;
             case ROW_DOWNLOAD_THREADS: return R.string.HgramHintDownloadThreads;
             case ROW_UPLOAD_THREADS: return R.string.HgramHintUploadThreads;

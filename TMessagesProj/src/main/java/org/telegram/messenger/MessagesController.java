@@ -56,6 +56,8 @@ import org.telegram.SQLite.SQLiteDatabase;
 import org.telegram.SQLite.SQLiteException;
 import org.telegram.SQLite.SQLitePreparedStatement;
 import org.telegram.messenger.browser.Browser;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
+import org.telegram.messenger.hgram.privacy.HgramHistoryManager;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.messenger.support.LongSparseLongArray;
 import org.telegram.messenger.utils.EphemeralMessagesHelper;
@@ -6799,11 +6801,11 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean isChatNoForwardsWithOverride(long chatId) {
-        return isChatNoForwards(getChat(chatId)) && !NaConfig.INSTANCE.getForceCopy().Bool();
+        return isChatNoForwards(getChat(chatId)) && !HgramContentPolicy.allowNoForwardsBypass();
     }
 
     public boolean isChatNoForwardsWithOverride(TLRPC.Chat chat) {
-        return isChatNoForwards(chat) && !NaConfig.INSTANCE.getForceCopy().Bool();
+        return isChatNoForwards(chat) && !HgramContentPolicy.allowNoForwardsBypass();
     }
 
     public boolean isPeerNoForwards(long dialogId) {
@@ -6827,11 +6829,11 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean isUserNoForwardsWithOverride(long userId) {
-        return isUserNoForwards(userId) && !NaConfig.INSTANCE.getForceCopy().Bool();
+        return isUserNoForwards(userId) && !HgramContentPolicy.allowNoForwardsBypass();
     }
 
     public boolean isUserNoForwardsWithOverride(TLRPC.UserFull userFull) {
-        return isUserNoForwards(userFull) && !NaConfig.INSTANCE.getForceCopy().Bool();
+        return isUserNoForwards(userFull) && !HgramContentPolicy.allowNoForwardsBypass();
     }
 
     public TLRPC.User getUser(Long id) {
@@ -8433,6 +8435,20 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
+    private static LongSparseArray<ArrayList<Integer>> deepCopyDeleteTask(
+            LongSparseArray<ArrayList<Integer>> source) {
+        if (source == null) {
+            return null;
+        }
+        final LongSparseArray<ArrayList<Integer>> copy = new LongSparseArray<>(source.size());
+        for (int a = 0, N = source.size(); a < N; a++) {
+            final ArrayList<Integer> sourceMids = source.valueAt(a);
+            copy.put(source.keyAt(a), sourceMids == null
+                    ? new ArrayList<>() : new ArrayList<>(sourceMids));
+        }
+        return copy;
+    }
+
     private boolean checkDeletingTask(boolean runnable) {
         int currentServerTime = getConnectionsManager().getCurrentTime();
 
@@ -8442,8 +8458,12 @@ public class MessagesController extends BaseController implements NotificationCe
                 Utilities.stageQueue.cancelRunnable(currentDeleteTaskRunnable);
             }
             currentDeleteTaskRunnable = null;
-            LongSparseArray<ArrayList<Integer>> task = currentDeletingTaskMids != null ? currentDeletingTaskMids.clone() : null;
-            LongSparseArray<ArrayList<Integer>> taskMedia = currentDeletingTaskMediaMids != null ? currentDeletingTaskMediaMids.clone() : null;
+            final LongSparseArray<ArrayList<Integer>> task = deepCopyDeleteTask(currentDeletingTaskMids);
+            final LongSparseArray<ArrayList<Integer>> taskMedia = deepCopyDeleteTask(currentDeletingTaskMediaMids);
+            // The DB acknowledgement in getNewTask() must receive every original media id,
+            // including the one currently displayed in SecretMediaViewer. The viewer is removed
+            // only from this separate deletion list so emptyMessagesMedia() cannot delete it.
+            final LongSparseArray<ArrayList<Integer>> taskMediaForDelete = deepCopyDeleteTask(taskMedia);
             AndroidUtilities.runOnUIThread(() -> {
                 if (task != null) {
                     for (int a = 0, N = task.size(); a < N; a++) {
@@ -8451,19 +8471,21 @@ public class MessagesController extends BaseController implements NotificationCe
                         deleteMessages(mids, null, null, task.keyAt(a), 0, true, 0, !mids.isEmpty() && mids.get(0) > 0);
                     }
                 }
-                if (taskMedia != null) {
+                if (taskMediaForDelete != null) {
                     final boolean checkViewer = SecretMediaViewer.hasInstance() && SecretMediaViewer.getInstance().isVisible();
                     final MessageObject viewerObject = checkViewer ? SecretMediaViewer.getInstance().getCurrentMessageObject() : null;
-                    for (int a = 0, N = taskMedia.size(); a < N; a++) {
-                        long dialogId = taskMedia.keyAt(a);
-                        ArrayList<Integer> mids = taskMedia.valueAt(a);
+                    for (int a = 0, N = taskMediaForDelete.size(); a < N; a++) {
+                        long dialogId = taskMediaForDelete.keyAt(a);
+                        ArrayList<Integer> mids = taskMediaForDelete.valueAt(a);
                         if (checkViewer && viewerObject != null && viewerObject.currentAccount == currentAccount && viewerObject.getDialogId() == dialogId && mids.contains(viewerObject.getId())) {
                             final int id = viewerObject.getId();
                             mids.remove((Integer) id);
-                            viewerObject.forceExpired = true;
-                            final long taskId = createDeleteShowOnceTask(dialogId, id);
-                            SecretMediaViewer.getInstance().setOnClose(() -> doDeleteShowOnceTask(taskId, dialogId, id));
-                            getNotificationCenter().postNotificationName(NotificationCenter.updateMessageMedia, viewerObject.messageOwner);
+                            if (!HgramContentPolicy.shouldPreserveTtl(viewerObject)) {
+                                viewerObject.forceExpired = true;
+                                final long taskId = createDeleteShowOnceTask(dialogId, id);
+                                SecretMediaViewer.getInstance().setOnClose(() -> doDeleteShowOnceTask(taskId, dialogId, id));
+                                getNotificationCenter().postNotificationName(NotificationCenter.updateMessageMedia, viewerObject.messageOwner);
+                            }
                         }
                         if (!mids.isEmpty()) {
                             getMessagesStorage().emptyMessagesMedia(dialogId, mids);
@@ -9530,6 +9552,15 @@ public class MessagesController extends BaseController implements NotificationCe
         final boolean welcomeMessages = mode == ChatActivity.MODE_WELCOME_MESSAGES;
         if ((messages == null || messages.isEmpty()) && taskId == 0) {
             return;
+        }
+        // Hgram Privacy Hook: remember user-initiated deletions so the archive can skip them when
+        // "ignore own deletes" is enabled. TTL state only, no database access on the UI thread.
+        if (messages != null && taskId == 0 && !cacheOnly && !scheduled && !quickReplies && !welcomeMessages) {
+            HgramHistoryManager.getInstance(currentAccount).markOwnDeleted(dialogId, messages);
+            if (movedToScheduled) {
+                // Moving to scheduled messages removes the live row but is not a deletion.
+                HgramHistoryManager.getInstance(currentAccount).suppressCapture(dialogId, messages);
+            }
         }
         ArrayList<Integer> toSend = null;
         long channelId;
@@ -12441,6 +12472,14 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             }
         }
+        // Hgram Privacy Hook: merge locally archived rows into presentation objects only. The page
+        // is already persisted into cache4.db above and the server hash/unread calculations are
+        // done, so archived rows cannot resurrect cache rows or move counters.
+        if (needProcess && (mode == ChatActivity.MODE_DEFAULT || mode == ChatActivity.MODE_SAVED)) {
+            HgramHistoryManager.getInstance(currentAccount).mergeArchivedMessages(
+                    dialogId, threadMessageId, max_id, load_type, count, objects, usersDict, chatsDict,
+                    mode == ChatActivity.MODE_SAVED, isEnd);
+        }
         getFileLoader().checkMediaExistance(objects);
         if (MessageObject.canCreateStripedThubms()) {
             for (int i = 0; i < objects.size(); i++) {
@@ -14715,7 +14754,8 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMessageContentAsRead(MessageObject messageObject) {
-        if (messageObject.scheduled) {
+        if (messageObject == null || messageObject.scheduled
+                || HgramContentPolicy.shouldPreserveTtl(messageObject)) {
             return;
         }
         ArrayList<Integer> arrayList = new ArrayList<>();
@@ -17998,6 +18038,7 @@ public class MessagesController extends BaseController implements NotificationCe
     protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {
         getMessagesStorage().getStorageQueue().postRunnable(() -> {
             AndroidUtilities.runOnUIThread(() -> {
+                HgramHistoryManager.getInstance(currentAccount).markPendingDeleted(dialogId, ids);
                 getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, ids, channelId, false);
                 if (channelId == 0) {
                     for (int b = 0, size2 = ids.size(); b < size2; b++) {
@@ -20719,6 +20760,9 @@ public class MessagesController extends BaseController implements NotificationCe
                                 deleteDialog(dialog.id, 0);
                             }
                             if (chat instanceof TLRPC.TL_channelForbidden || chat.kicked) {
+                                // Hgram Privacy Hook: verified kick/ban. The manager preserves the
+                                // archive when KEEP_AFTER_KICK is on, otherwise purges this dialog.
+                                HgramHistoryManager.getInstance(currentAccount).onVerifiedKick(-chat.id);
                                 ChatObject.Call call = getGroupCall(chat.id, false);
                                 if (call != null) {
                                     TL_update.TL_updateGroupCall updateGroupCall = new TL_update.TL_updateGroupCall();
@@ -20740,6 +20784,8 @@ public class MessagesController extends BaseController implements NotificationCe
                         TL_update.TL_updateChat update = (TL_update.TL_updateChat) baseUpdate;
                         TLRPC.Chat chat = getChat(update.chat_id);
                         if (chat != null && (chat instanceof TLRPC.TL_chatForbidden || chat.kicked)) {
+                            // Hgram Privacy Hook: verified kick/ban for a basic group / supergroup.
+                            HgramHistoryManager.getInstance(currentAccount).onVerifiedKick(-chat.id);
                             ChatObject.Call call = getGroupCall(chat.id, false);
                             if (call != null) {
                                 TL_update.TL_updateGroupCall updateGroupCall = new TL_update.TL_updateGroupCall();
@@ -21575,6 +21621,8 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (arrayList == null) {
                         continue;
                     }
+                    // Hgram Privacy Hook: expose live ids to the (future) chat keep-deleted worker.
+                    HgramHistoryManager.getInstance(currentAccount).markPendingDeleted(dialogId, arrayList);
                     getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, arrayList, -dialogId, false);
                     if (dialogId == 0) {
                         for (int b = 0, size2 = arrayList.size(); b < size2; b++) {
@@ -22095,8 +22143,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public SponsoredMessagesInfo getSponsoredMessages(long dialogId) {
-        // na: disable ad
-        if (true) {
+        if (HgramContentPolicy.hideSponsored()) {
             return null;
         }
         SponsoredMessagesInfo info = sponsoredMessages.get(dialogId);
@@ -22151,8 +22198,6 @@ public class MessagesController extends BaseController implements NotificationCe
                             message.entities = sponsoredMessage.entities;
                             message.flags |= 128;
                         }
-                        if (NekoConfig.hideSponsoredMessage.Bool())
-                            message.hide = true;
                         message.peer_id = getPeer(dialogId);
                         message.flags |= 256;
                         message.date = getConnectionsManager().getCurrentTime();

@@ -5957,7 +5957,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         super.onInitializeAccessibilityNodeInfo(info);
         if (HgramConfig.isAntiPeekActive()) {
             setContentDescription(null);
-            info.setContentDescription(getContext().getString(R.string.HgramAntiPeekHidden));
+            // Release builds load this string from the localization assets.
+            info.setContentDescription(getString(R.string.HgramAntiPeekHidden));
             info.setText(null);
             if (Build.VERSION.SDK_INT >= 26) {
                 info.setHintText(null);

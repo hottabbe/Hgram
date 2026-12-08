@@ -45,6 +45,7 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.R;
 import org.telegram.messenger.R;
 import org.telegram.messenger.NotificationCenter;
+import xyz.nextalone.nagram.hgram.HgramAdsFilter;
 import xyz.nextalone.nagram.hgram.HgramSecretSpace;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
@@ -1236,7 +1237,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                 ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
                 sponsoredReqId = 0;
             }
-            if (NekoConfig.hideSponsoredMessage.Bool() || query == null || query.length() < 4 || UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
+            if (HgramAdsFilter.isHideSponsoredEnabled() || query == null || query.length() < 4 || UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
                 sponsoredQuery = null;
             } else {
                 final TLRPC.TL_contacts_getSponsoredPeers req = new TLRPC.TL_contacts_getSponsoredPeers();

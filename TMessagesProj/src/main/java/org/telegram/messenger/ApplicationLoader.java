@@ -456,6 +456,7 @@ public class ApplicationLoader extends Application {
         Utilities.stageQueue.postRunnable(() -> SignturesKt.checkMT(this));
 
         preloadSharedPreferences();
+        org.telegram.messenger.hgram.privacy.HgramPrivacyConfig.warmUp();
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
 
         try {
@@ -499,6 +500,8 @@ public class ApplicationLoader extends Application {
         LauncherIconController.tryFixLauncherIconIfNeeded();
         ProxyRotationController.init();
         tw.nekomimi.nekogram.helpers.AyuFilter.clearCache();
+        // Hgram Privacy Hook: warm up the shared regex rule cache off the UI thread before chats open.
+        org.telegram.messenger.hgram.privacy.HgramChatFilterController.getInstance().warmUpAsync();
 
         //if (BuildConfig.DEBUG_PRIVATE_VERSION) {
         //    Choreographer60FpsContent.getInstance().addFrameCallback(debugEverySecondChecks, 1);

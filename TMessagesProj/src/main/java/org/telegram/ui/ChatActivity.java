@@ -177,6 +177,11 @@ import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FlagSecureReason;
 import org.telegram.messenger.HashtagSearchController;
+import org.telegram.messenger.hgram.privacy.HgramChatFilterCollapsedCell;
+import org.telegram.messenger.hgram.privacy.HgramChatFilterController;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
+import org.telegram.messenger.hgram.privacy.HgramEditHistorySheet;
+import org.telegram.messenger.hgram.privacy.HgramHistoryManager;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.ImageReceiver;
@@ -400,7 +405,6 @@ import tw.nekomimi.nekogram.BackButtonMenuRecent;
 import tw.nekomimi.nekogram.DialogConfig;
 import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.NekoXConfig;
-import tw.nekomimi.nekogram.helpers.AyuFilter;
 import tw.nekomimi.nekogram.helpers.remote.EmojiHelper;
 import tw.nekomimi.nekogram.helpers.remote.PagePreviewRulesHelper;
 import tw.nekomimi.nekogram.parts.MessageTransKt;
@@ -425,6 +429,8 @@ import xyz.nextalone.nagram.helper.SystemAiServiceHelper;
 import xyz.nextalone.nagram.hgram.HgramScrimCloseTracker;
 import xyz.nextalone.nagram.hgram.HgramChatLiftPolicy;
 import xyz.nextalone.nagram.hgram.HgramConfig;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
 import xyz.nextalone.nagram.hgram.HgramScrimInlineMenuOverlay;
 import xyz.nextalone.nagram.hgram.HgramScrimMenuPosition;
 import xyz.nextalone.nagram.hgram.HgramScrimTranslationAnchor;
@@ -862,6 +868,14 @@ public class ChatActivity extends BaseFragment implements
     public TLRPC.Chat replyOriginalChat;
     public boolean isComments;
     public boolean isTopic;
+    /** Hgram Privacy Hook: archive invalidation for the visible ghost list (no polling). */
+    private long hgramArchiveVersion;
+    private final HgramHistoryManager.ArchiveChangeListener hgramArchiveListener = dialogId -> {
+        if (dialogId != 0 && dialogId != this.dialog_id) {
+            return;
+        }
+        AndroidUtilities.runOnUIThread(this::refreshHgramArchiveState);
+    };
     private boolean threadMessageAdded;
     private boolean scrollToThreadMessage;
     private int threadMaxInboxReadId;
@@ -1386,6 +1400,8 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC = 10;
     public final static int OPTION_ADD_TO_GIFS = 11;
     public final static int OPTION_EDIT = 12;
+    // Hgram Privacy Hook: local edit-history viewer. Value kept away from legacy options.
+    public final static int OPTION_HGRAM_EDIT_HISTORY = 200;
     public final static int OPTION_PIN = 13;
     public final static int OPTION_UNPIN = 14;
     public final static int OPTION_ADD_CONTACT = 15;
@@ -2933,6 +2949,16 @@ public class ChatActivity extends BaseFragment implements
 
     private NotificationCenter.ObserversGroup observersGroup;
 
+    private static int hgramRealMessageCount(ArrayList<MessageObject> list) {
+        int count = 0;
+        for (int i = 0; i < list.size(); i++) {
+            if (!list.get(i).isHgramDeleted) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     @Override
     public boolean onFragmentCreate() {
         final long chatId = arguments.getLong("chat_id", 0);
@@ -3280,6 +3306,8 @@ public class ChatActivity extends BaseFragment implements
         }
 
         super.onFragmentCreate();
+        HgramHistoryManager.getInstance(currentAccount).addArchiveChangeListener(hgramArchiveListener);
+        hgramArchiveVersion = HgramHistoryManager.getInstance(currentAccount).getArchiveVersion(dialog_id);
 
         if (chatMode == MODE_PINNED) {
             ArrayList<MessageObject> messageObjects = new ArrayList<>();
@@ -3639,6 +3667,11 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
+        if (chatAdapter != null) {
+            // Hgram Privacy Hook: drop the cache-only UI listener with the fragment.
+            HgramChatFilterController.getInstance().removeUiListener(chatAdapter);
+        }
+        HgramHistoryManager.getInstance(currentAccount).removeArchiveChangeListener(hgramArchiveListener);
         releaseScrimMenuState();
         MessageTransKt.cancelTranslations(this);
         if (messageMetricsView != null) {
@@ -3819,8 +3852,8 @@ public class ChatActivity extends BaseFragment implements
                 return false;
             }
             final boolean noforwards = (
-                chatActivity != null && chatActivity.isPeerNoForwards() ||
-                selectedView != null && selectedView.getMessageObject() != null && selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards
+                chatActivity != null && chatActivity.isPeerNoForwardsWithOverride() ||
+                selectedView != null && selectedView.getMessageObject() != null && selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards && !HgramContentPolicy.allowNoForwardsBypass()
             );
             return !isFactCheck && (
                 chatActivity != null && chatActivity.getCurrentEncryptedChat() == null &&
@@ -3843,7 +3876,7 @@ public class ChatActivity extends BaseFragment implements
             }
             return chatActivity == null || !(
                 !DialogObject.isEncryptedDialog(chatActivity.getDialogId()) && chatActivity.isPeerNoForwardsWithOverride() ||
-                selectedView != null && selectedView.getMessageObject() != null && (selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards)
+                selectedView != null && selectedView.getMessageObject() != null && (selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards && !HgramContentPolicy.allowNoForwardsBypass())
             );
         }
 
@@ -4242,13 +4275,15 @@ public class ChatActivity extends BaseFragment implements
                     }
                     showDialog(AlertsCreator.createTTLAlert(getParentActivity(), currentEncryptedChat, themeDelegate).create());
                 } else if (id == hgram_anti_peek) {
-                    if (xyz.nextalone.nagram.hgram.HgramAntiPeek.isTemporaryRevealActive()) {
-                        xyz.nextalone.nagram.hgram.HgramAntiPeek.cancelTemporaryReveal(true);
-                    } else {
-                        xyz.nextalone.nagram.hgram.HgramAntiPeek.toggle();
+                    if (xyz.nextalone.nagram.hgram.HgramAntiPeek.isAvailable()) {
+                        if (xyz.nextalone.nagram.hgram.HgramAntiPeek.isTemporaryRevealActive()) {
+                            xyz.nextalone.nagram.hgram.HgramAntiPeek.cancelTemporaryReveal(true);
+                        } else {
+                            xyz.nextalone.nagram.hgram.HgramAntiPeek.toggle();
+                        }
+                        updateVisibleRows();
                     }
                     updateAntiPeekMenuItem();
-                    updateVisibleRows();
                 } else if (id == clear_history || id == delete_chat || id == auto_delete_timer) {
                     if (getParentActivity() == null) {
                         return;
@@ -4727,9 +4762,8 @@ public class ChatActivity extends BaseFragment implements
             });
             otherIcon.addView(headerItem.getIconView());
             headerItem.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
-            antiPeekItem = headerItem.lazilyAddSubItem(hgram_anti_peek, R.drawable.msg_secret,
-                    LocaleController.getString(xyz.nextalone.nagram.hgram.HgramConfig.isAntiPeekActive()
-                            ? R.string.HgramShowContent : R.string.HgramHideContent));
+            antiPeekItem = headerItem.lazilyAddSubItem(hgram_anti_peek, R.drawable.msg_secret, null);
+            updateAntiPeekMenuItem();
 
             if (currentUser != null && currentUser.self && chatMode != MODE_SAVED) {
                 savedChatsItem = headerItem.lazilyAddSubItem(view_as_topics, R.drawable.msg_topics, LocaleController.getString(R.string.SavedViewAsChats));
@@ -13670,16 +13704,23 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private boolean canSaveSelectedMessage(MessageObject messageObject) {
-        return !isPeerNoForwards() && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards) && !messageObject.isRoundOnce() && !messageObject.isVoiceOnce();
+        final boolean ownerNoForwards = messageObject.messageOwner != null
+                && messageObject.messageOwner.noforwards
+                && !HgramContentPolicy.allowNoForwardsBypass();
+        return !isPeerNoForwardsWithOverride() && !ownerNoForwards
+                && !messageObject.isRoundOnce() && !messageObject.isVoiceOnce();
     }
 
     private boolean hasSelectedNoforwardsMessage() {
-
+        if (HgramContentPolicy.allowNoForwardsBypass()) {
+            return false;
+        }
         try {
             for (int i = 0; i < selectedMessagesIds.length; ++i) {
                 for (int j = 0; j < selectedMessagesIds[i].size(); ++j) {
                     MessageObject msg = selectedMessagesIds[i].valueAt(j);
-                    if (msg != null && msg.messageOwner != null && msg.messageOwner.noforwards) {
+                    if (msg != null && msg.messageOwner != null && msg.messageOwner.noforwards
+                            && !(msg.isHgramDeleted && HgramContentPolicy.canForwardArchived(msg))) {
                         return true;
                     }
                 }
@@ -15047,7 +15088,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void showTextSelectionHint(MessageObject messageObject) {
-        if (getParentActivity() == null || getMessagesController().isPeerNoForwardsWithOverride(messageObject.getDialogId()) || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !NekoXConfig.disableFlagSecure)) {
+        if (getParentActivity() == null || getMessagesController().isPeerNoForwardsWithOverride(messageObject.getDialogId()) || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !(messageObject.isHgramDeleted && HgramContentPolicy.canForwardArchived(messageObject)) && !HgramContentPolicy.allowNoForwardsBypass())) {
             return;
         }
         CharSequence text;
@@ -17349,7 +17390,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private Runnable sendSecretMessageRead(MessageObject messageObject, boolean readNow) {
-        if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.destroyTime != 0 || messageObject.messageOwner.ttl <= 0) {
+        if (messageObject == null || HgramContentPolicy.shouldPreserveTtl(messageObject) || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.destroyTime != 0 || messageObject.messageOwner.ttl <= 0) {
             return null;
         }
         if (readNow) {
@@ -17378,7 +17419,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private Runnable sendSecretMediaDelete(MessageObject messageObject) {
-        if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.ttl != 0x7FFFFFFF) {
+        if (messageObject == null || HgramContentPolicy.shouldPreserveTtl(messageObject) || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.ttl != 0x7FFFFFFF) {
             return null;
         }
         final long taskId = getMessagesController().createDeleteShowOnceTask(dialog_id, messageObject.getId());
@@ -21033,7 +21074,7 @@ public class ChatActivity extends BaseFragment implements
             if (selectedMessagesIds[index].indexOfKey(messageObject.getId()) >= 0) {
                 selectedMessagesIds[index].remove(messageObject.getId());
                 if (!isReport()) {
-                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !NekoXConfig.disableFlagSecure)) {
+                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !HgramContentPolicy.allowNoForwardsBypass())) {
                         selectedMessagesCanCopyIds[index].remove(messageObject.getId());
                     }
                     if (!messageObject.isAnimatedEmoji() && (messageObject.isSticker() || messageObject.isAnimatedSticker()) && MessageObject.isStickerHasSet(messageObject.getDocument())) {
@@ -21070,7 +21111,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 selectedMessagesIds[index].put(messageObject.getId(), messageObject);
                 if (!isReport()) {
-                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !NekoXConfig.disableFlagSecure)) {
+                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !HgramContentPolicy.allowNoForwardsBypass())) {
                         selectedMessagesCanCopyIds[index].put(messageObject.getId(), messageObject);
                     }
                     if (!messageObject.isAnimatedEmoji() && (messageObject.isSticker() || messageObject.isAnimatedSticker()) && MessageObject.isStickerHasSet(messageObject.getDocument())) {
@@ -21130,7 +21171,7 @@ public class ChatActivity extends BaseFragment implements
                     starItem = actionModeOtherItem.getSubItem(star);
                 }
 
-                boolean noforwards = isPeerNoForwards() || hasSelectedNoforwardsMessage();
+                boolean noforwards = isPeerNoForwardsWithOverride() || hasSelectedNoforwardsMessage();
                 boolean canForward = chatMode != MODE_SCHEDULED && cantForwardMessagesCount == 0 && !noforwards;
                 boolean showForward = !NaConfig.INSTANCE.getDisableActionBarButtonForward().Bool();
 
@@ -21186,7 +21227,7 @@ public class ChatActivity extends BaseFragment implements
                 }
 
                 int copyVisible = View.GONE, starVisible = View.GONE, newCopyVisible = View.GONE, newStarVisible = View.GONE;
-                boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure && !NaConfig.INSTANCE.getForceCopy().Bool();
+                boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure;
                 if (copyItem != null) {
                     copyVisible = copyItem.getVisibility();
                     copyItem.setVisibility(!noforwardsOverride && (selectedMessagesCanCopyIds[0].size() + selectedMessagesCanCopyIds[1].size() != 0) && !NaConfig.INSTANCE.getDisableActionBarButtonCopy().Bool() ? View.VISIBLE : View.GONE);
@@ -22855,7 +22896,7 @@ public class ChatActivity extends BaseFragment implements
         }
 
         if (postponedScroll) {
-            if (load_type == 0 && isCache && messArr.size() < count) {
+            if (load_type == 0 && isCache && hgramRealMessageCount(messArr) < count) {
                 postponedScrollToLastMessageQueryIndex = lastLoadIndex;
                 waitingForLoad.add(lastLoadIndex);
                 getMessagesController().loadMessages(dialog_id, mergeDialogId, false, count, 0, 0, false, 0, classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
@@ -23087,7 +23128,7 @@ public class ChatActivity extends BaseFragment implements
             }
         }
 
-        if (!isTopic && !threadMessageAdded && isThreadChat() && (load_type == 0 && messArr.size() < count || (load_type == 2 || load_type == 3) && endReached[0])) {
+        if (!isTopic && !threadMessageAdded && isThreadChat() && (load_type == 0 && hgramRealMessageCount(messArr) < count || (load_type == 2 || load_type == 3) && endReached[0])) {
             TLRPC.Message msg = new TLRPC.TL_message();
             if (threadMessageObject.getRepliesCount() == 0) {
                 if (isComments) {
@@ -23149,23 +23190,26 @@ public class ChatActivity extends BaseFragment implements
                 addReplyMessageOwner(obj, 0);
             }
             int messageId = obj.getId();
-            if (threadMessageId != 0) {
-                if (messageId <= (obj.isOut() ? threadMaxOutboxReadId : threadMaxInboxReadId)) {
-                    obj.setIsRead();
-                }
-            } else if (ChatObject.isForum(currentChat) || ChatObject.isMonoForum(currentChat) && ChatObject.canManageMonoForum(currentAccount, currentChat)) {
-                long topicId = ChatObject.isForum(currentChat) ? MessageObject.getTopicId(currentAccount, obj.messageOwner, true) : MessageObject.getMonoForumTopicId(obj.messageOwner);
-                TLRPC.TL_forumTopic topic = getMessagesController().getTopicsController().findTopic(currentChat.id, topicId);
-                if (topic != null) {
-                    if (messageId <= (obj.isOut() ? topic.read_outbox_max_id : topic.read_inbox_max_id)) {
+            final boolean hgramGhost = obj.isHgramDeleted;
+            if (!hgramGhost) {
+                if (threadMessageId != 0) {
+                    if (messageId <= (obj.isOut() ? threadMaxOutboxReadId : threadMaxInboxReadId)) {
                         obj.setIsRead();
+                    }
+                } else if (ChatObject.isForum(currentChat) || ChatObject.isMonoForum(currentChat) && ChatObject.canManageMonoForum(currentAccount, currentChat)) {
+                    long topicId = ChatObject.isForum(currentChat) ? MessageObject.getTopicId(currentAccount, obj.messageOwner, true) : MessageObject.getMonoForumTopicId(obj.messageOwner);
+                    TLRPC.TL_forumTopic topic = getMessagesController().getTopicsController().findTopic(currentChat.id, topicId);
+                    if (topic != null) {
+                        if (messageId <= (obj.isOut() ? topic.read_outbox_max_id : topic.read_inbox_max_id)) {
+                            obj.setIsRead();
+                        }
                     }
                 }
             }
             if (approximateHeightSum <= AndroidUtilities.displaySize.y / 2) {
                 approximateHeightSum += getHeightForMessage(obj, false);
             }
-            if (currentUser != null) {
+            if (!hgramGhost && currentUser != null) {
                 if (currentUser.self) {
                     obj.messageOwner.out = true;
                 }
@@ -23193,11 +23237,13 @@ public class ChatActivity extends BaseFragment implements
                 endReached[0] = true;
                 continue;
             }
-            if (currentEncryptedChat != null && obj.messageOwner.stickerVerified == 0) {
+            if (!hgramGhost && currentEncryptedChat != null && obj.messageOwner.stickerVerified == 0) {
                 getMediaDataController().verifyAnimatedStickerMessage(obj.messageOwner);
             }
-            addToPolls(obj, null);
-            if (isSecretChat()) {
+            if (!hgramGhost) {
+                addToPolls(obj, null);
+            }
+            if (!hgramGhost && isSecretChat()) {
                 checkSecretMessageForLocation(obj);
             }
             if (mediaController.isPlayingMessage(obj)) {
@@ -23210,7 +23256,7 @@ public class ChatActivity extends BaseFragment implements
                 endReached[loadIndex] = true;
                 cacheEndReached[loadIndex] = true;
             }
-            if (!MessageObject.isEphemeralMessageId(messageId)) {
+            if (!hgramGhost && !MessageObject.isEphemeralMessageId(messageId)) {
                 if (messageId > 0) {
                     maxMessageId[loadIndex] = Math.min(messageId, maxMessageId[loadIndex]);
                     minMessageId[loadIndex] = Math.max(messageId, minMessageId[loadIndex]);
@@ -23219,14 +23265,14 @@ public class ChatActivity extends BaseFragment implements
                     minMessageId[loadIndex] = Math.min(messageId, minMessageId[loadIndex]);
                 }
             }
-            if (obj.messageOwner.date != 0) {
+            if (!hgramGhost && obj.messageOwner.date != 0) {
                 maxDate[loadIndex] = Math.max(maxDate[loadIndex], obj.messageOwner.date);
                 if (minDate[loadIndex] == 0 || obj.messageOwner.date < minDate[loadIndex]) {
                     minDate[loadIndex] = obj.messageOwner.date;
                 }
             }
 
-            if (!chatWasReset && messageId != 0 && messageId == last_message_id) {
+            if (!hgramGhost && !chatWasReset && messageId != 0 && messageId == last_message_id) {
                 forwardEndReached[loadIndex] = true;
             }
 
@@ -23437,7 +23483,7 @@ public class ChatActivity extends BaseFragment implements
             if (currentEncryptedChat == null) {
                 if (createUnreadMessageAfterId != 0 && load_type != 1 && a + 1 < messArr.size()) {
                     prevObj = messArr.get(a + 1);
-                    if (obj.isOut() && !obj.messageOwner.from_scheduled || prevObj.getId() >= createUnreadMessageAfterId) {
+                    if (prevObj.isHgramDeleted || obj.isOut() && !obj.messageOwner.from_scheduled || prevObj.getId() >= createUnreadMessageAfterId) {
                         prevObj = null;
                     }
                 } else {
@@ -23446,14 +23492,14 @@ public class ChatActivity extends BaseFragment implements
             } else {
                 if (createUnreadMessageAfterId != 0 && load_type != 1 && a - 1 >= 0) {
                     prevObj = messArr.get(a - 1);
-                    if (obj.isOut() && !obj.messageOwner.from_scheduled || prevObj.getId() >= createUnreadMessageAfterId) {
+                    if (prevObj.isHgramDeleted || obj.isOut() && !obj.messageOwner.from_scheduled || prevObj.getId() >= createUnreadMessageAfterId) {
                         prevObj = null;
                     }
                 } else {
                     prevObj = null;
                 }
             }
-            if (load_type == 2 && messageId != 0 && messageId == first_unread_id && chatMode != MODE_SAVED && !isQuickRepliesOrWelcomeMessagesMode()) {
+            if (!hgramGhost && load_type == 2 && messageId != 0 && messageId == first_unread_id && chatMode != MODE_SAVED && !isQuickRepliesOrWelcomeMessagesMode()) {
                 if ((approximateHeightSum > AndroidUtilities.displaySize.y / 2 || isThreadChat()) || !forwardEndReached[0]) {
                     if (!isThreadChat() || threadMaxInboxReadId != 0) {
                         TLRPC.Message dateMsg = new TLRPC.TL_message();
@@ -23494,7 +23540,7 @@ public class ChatActivity extends BaseFragment implements
                     scrollToMessagePosition = -9000;
                 }
             }
-            if (load_type != 2 && unreadMessageObject == null && createUnreadMessageAfterId != 0 &&
+            if (!hgramGhost && load_type != 2 && unreadMessageObject == null && createUnreadMessageAfterId != 0 &&
                     (currentEncryptedChat == null && (!obj.isOut() || obj.messageOwner.from_scheduled) && messageId >= createUnreadMessageAfterId || currentEncryptedChat != null && (!obj.isOut() || obj.messageOwner.from_scheduled) && messageId <= createUnreadMessageAfterId) &&
                     (load_type == 1 || prevObj != null || prevObj == null && createUnreadLoading && a == messArr.size() - 1) && chatMode != MODE_SAVED && !isQuickRepliesOrWelcomeMessagesMode()) {
                 TLRPC.Message dateMsg = new TLRPC.TL_message();
@@ -23519,6 +23565,23 @@ public class ChatActivity extends BaseFragment implements
             }
         }
         checkGroupMessagesOrder();
+        // Hgram Privacy Hook: warm the O(1) edit-presence cache for messages whose page did not
+        // already annotate the flag. No SQL on the UI thread; the result feeds the context menu.
+        if (chatMode == MODE_DEFAULT || chatMode == MODE_SAVED) {
+            ArrayList<Integer> hgramEditIds = null;
+            for (int a = 0; a < messArr.size(); a++) {
+                MessageObject object = messArr.get(a);
+                if (object != null && !object.isHgramDeleted && !object.hasHgramEditHistory && object.getId() > 0) {
+                    if (hgramEditIds == null) {
+                        hgramEditIds = new ArrayList<>();
+                    }
+                    hgramEditIds.add(object.getId());
+                }
+            }
+            if (hgramEditIds != null) {
+                HgramHistoryManager.getInstance(currentAccount).prefetchEditHistory(dialog_id, hgramEditIds, null);
+            }
+        }
         if (createUnreadLoading) {
             createUnreadMessageAfterId = 0;
         }
@@ -23533,7 +23596,7 @@ public class ChatActivity extends BaseFragment implements
         }
 
         if (load_type == 1) {
-            if (!chatWasReset && messArr.size() != count && (!isCache || currentEncryptedChat != null || forwardEndReached[loadIndex])) {
+            if (!chatWasReset && hgramRealMessageCount(messArr) != count && (!isCache || currentEncryptedChat != null || forwardEndReached[loadIndex])) {
                 forwardEndReached[loadIndex] = true;
                 if (loadIndex != 1) {
                     first_unread_id = 0;
@@ -23574,7 +23637,7 @@ public class ChatActivity extends BaseFragment implements
             }
             loadingForward = false;
         } else {
-            if (messArr.size() < count && load_type != 3 && load_type != 4) {
+            if (hgramRealMessageCount(messArr) < count && load_type != 3 && load_type != 4) {
                 if (isCache) {
                     if (currentEncryptedChat != null || loadIndex == 1 && mergeDialogId != 0 && isEnd) {
                         endReached[loadIndex] = true;
@@ -24059,6 +24122,7 @@ public class ChatActivity extends BaseFragment implements
             }
         } else if (id == NotificationCenter.updateInterfaces) {
             int updateMask = (Integer) args[0];
+            updateAntiPeekMenuItem();
             updateHgramShortMergeState();
             if ((updateMask & MessagesController.UPDATE_MASK_NAME) != 0 || (updateMask & MessagesController.UPDATE_MASK_CHAT_NAME) != 0 || (updateMask & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0) {
                 if (currentChat != null) {
@@ -24481,7 +24545,66 @@ public class ChatActivity extends BaseFragment implements
                 scheduleNowDialog.dismiss();
                 scheduleNowDialog = null;
             }
-            processDeletedMessages(markAsDeletedMessages, channelId, sent, !movedToScheduled);
+            // Hgram Privacy Hook: keep locally archived rows in the visible list, but keep the
+            // controller's `deleted` flag intact for dialog previews. Renderers separate the two.
+            ArrayList<Integer> hgramKeep = null;
+            if (!sent && !movedToScheduled && !isSecretChat()
+                    && (chatMode == MODE_DEFAULT || chatMode == MODE_SAVED)) {
+                int hgramLoadIndex = 0;
+                if (ChatObject.isChannel(currentChat)) {
+                    if (channelId == 0 && mergeDialogId != 0) {
+                        hgramLoadIndex = 1;
+                    } else if (channelId == -dialog_id) {
+                        hgramLoadIndex = 0;
+                    } else {
+                        hgramLoadIndex = -1;
+                    }
+                } else if (channelId != 0) {
+                    hgramLoadIndex = -1;
+                }
+                if (hgramLoadIndex == 0) {
+                    HgramHistoryManager hgramManager = HgramHistoryManager.getInstance(currentAccount);
+                    for (int a = 0; a < markAsDeletedMessages.size(); a++) {
+                        Integer msgId = markAsDeletedMessages.get(a);
+                        if (msgId == threadMessageId) {
+                            continue;
+                        }
+                        MessageObject obj = messagesDict[0].get(msgId);
+                        if (obj != null && hgramManager.shouldKeepDeletedInUi(dialog_id, obj)) {
+                            obj.isHgramDeleted = true;
+                            String archivedPath = hgramManager.getArchivedMediaPath(dialog_id, msgId);
+                            if (!TextUtils.isEmpty(archivedPath)) {
+                                obj.hgramMediaPath = archivedPath;
+                                obj.messageOwner.attachPath = archivedPath;
+                            }
+                            if (hgramKeep == null) {
+                                hgramKeep = new ArrayList<>();
+                            }
+                            hgramKeep.add(msgId);
+                        }
+                    }
+                }
+            }
+            ArrayList<Integer> hgramProcess = markAsDeletedMessages;
+            if (hgramKeep != null) {
+                hgramProcess = new ArrayList<>(markAsDeletedMessages);
+                hgramProcess.removeAll(hgramKeep);
+            }
+            processDeletedMessages(hgramProcess, channelId, sent, !movedToScheduled);
+            if (hgramKeep != null) {
+                for (int a = 0; a < hgramKeep.size(); a++) {
+                    MessageObject obj = messagesDict[0].get(hgramKeep.get(a));
+                    if (obj == null) {
+                        continue;
+                    }
+                    int index = chatAdapter != null && chatAdapter.isFiltered
+                            ? chatAdapter.filteredMessages.indexOf(obj) : messages.indexOf(obj);
+                    if (chatAdapter != null && index >= 0) {
+                        chatAdapter.notifyItemChanged(chatAdapter.messagesStartRow + index);
+                    }
+                }
+                updateVisibleRows();
+            }
             if (movedToScheduled && chatMode != ChatActivity.MODE_SCHEDULED) {
                 getMessagesController().forceNoReload(dialog_id, ChatActivity.MODE_SCHEDULED);
                 openScheduledMessages(scheduledMessageId, true);
@@ -32101,7 +32224,11 @@ public class ChatActivity extends BaseFragment implements
     public void onResume() {
         super.onResume();
         xyz.nextalone.nagram.hgram.HgramAntiPeek.onScopeResume(this, getClass().getName());
+        // Pick up the global anti-peek switch changed in settings while this chat was paused.
+        updateAntiPeekMenuItem();
         updateHgramShortMergeState();
+        // Hgram Privacy Hook: pick up config/flag edits made in settings while this chat was paused.
+        HgramChatFilterController.getInstance().onChatResumed();
         int compactAlbumSetting = HgramConfig.getCompactMediaAlbumsVersion();
         if (hgramCompactAlbumSetting != compactAlbumSetting) {
             hgramCompactAlbumSetting = compactAlbumSetting;
@@ -32210,6 +32337,9 @@ public class ChatActivity extends BaseFragment implements
             wasPaused = false;
             if (chatAdapter != null) {
                 chatAdapter.notifyDataSetChanged(false);
+            }
+            if (HgramHistoryManager.getInstance(currentAccount).getArchiveVersion(dialog_id) != hgramArchiveVersion) {
+                refreshHgramArchiveState();
             }
         }
 
@@ -32993,6 +33123,11 @@ public class ChatActivity extends BaseFragment implements
             }
         }
         rebindHgramShortChains();
+        if (chatAdapter != null) {
+            // Hgram Privacy Hook: selected filtered rows were kept visible; restore collapsed rows
+            // on every action-mode exit, not only the explicit clear-selection path.
+            chatAdapter.refreshHgramFilterRows(null);
+        }
         cantDeleteMessagesCount = 0;
         canEditMessagesCount = 0;
         cantForwardMessagesCount = 0;
@@ -33042,8 +33177,12 @@ public class ChatActivity extends BaseFragment implements
 
     private void updateAntiPeekMenuItem() {
         if (antiPeekItem != null) {
-            antiPeekItem.setText(LocaleController.getString(xyz.nextalone.nagram.hgram.HgramConfig.isAntiPeekActive()
-                    ? R.string.HgramShowContent : R.string.HgramHideContent));
+            final boolean available = xyz.nextalone.nagram.hgram.HgramAntiPeek.isAvailable();
+            antiPeekItem.setVisibility(available);
+            if (available) {
+                antiPeekItem.setText(LocaleController.getString(HgramConfig.isAntiPeekActive()
+                        ? R.string.HgramShowContent : R.string.HgramHideContent));
+            }
         }
     }
 
@@ -33294,8 +33433,8 @@ public class ChatActivity extends BaseFragment implements
             allowPin = false;
         }
         allowPin = allowPin && message.getId() > 0 && (message.messageOwner.action == null || message.messageOwner.action instanceof TLRPC.TL_messageActionEmpty) && !message.isExpiredStory() && message.type != MessageObject.TYPE_STORY_MENTION;
-        boolean noforwards = isPeerNoForwards() || message.messageOwner.noforwards || getDialogId() == UserObject.VERIFY;
-        boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure && !NaConfig.INSTANCE.getForceCopy().Bool();
+        boolean noforwards = isPeerNoForwardsWithOverride() || ((message.messageOwner.noforwards && !(message.isHgramDeleted && HgramContentPolicy.canForwardArchived(message))) && !HgramContentPolicy.allowNoForwardsBypass()) || getDialogId() == UserObject.VERIFY;
+        boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure;
         boolean noforwardsOrPaidMedia = noforwardsOverride || message.type == MessageObject.TYPE_PAID_MEDIA;
         boolean allowUnpin = message.getDialogId() != mergeDialogId && allowPin && (pinnedMessageObjects.containsKey(message.getId()) || groupedMessages != null && !groupedMessages.messages.isEmpty() && pinnedMessageObjects.containsKey(groupedMessages.messages.get(0).getId())) && !message.isExpiredStory();
         boolean allowEdit = message.canEditMessage(currentChat) && !chatActivityEnterView.hasAudioToSend() && message.getDialogId() != mergeDialogId && message.type != MessageObject.TYPE_STORY && message.type != MessageObject.TYPE_POLL;
@@ -36451,6 +36590,13 @@ public class ChatActivity extends BaseFragment implements
                 break;
             }
             case OPTION_SUGGESTION_EDIT_MESSAGE:
+            case OPTION_HGRAM_EDIT_HISTORY: {
+                if (selectedObject != null && getParentActivity() != null && !isSecretChat()) {
+                    HgramHaptics.play(getParentActivity(), HgramHapticProfile.PLACE_LIST_ITEMS);
+                    new HgramEditHistorySheet(this, currentAccount, dialog_id, selectedObject.getId(), selectedObject).show();
+                }
+                break;
+            }
             case OPTION_EDIT: {
                 if (selectedObjectToEditCaption != null) {
                     startEditingMessageObject(selectedObjectToEditCaption, option == OPTION_SUGGESTION_EDIT_MESSAGE);
@@ -37627,6 +37773,43 @@ public class ChatActivity extends BaseFragment implements
         return threadMessageObject != null && isComments;
     }
 
+    /** Reconciles visible archived rows after a clear/purge without reloading the whole chat. */
+    private void refreshHgramArchiveState() {
+        if (isFinished || fragmentView == null || chatMode == MODE_SCHEDULED) {
+            return;
+        }
+        HgramHistoryManager manager = HgramHistoryManager.getInstance(currentAccount);
+        hgramArchiveVersion = manager.getArchiveVersion(dialog_id);
+        ArrayList<Integer> stale = null;
+        boolean mediaChanged = false;
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            MessageObject object = messages.get(i);
+            if (object == null || !object.isHgramDeleted) {
+                continue;
+            }
+            if (!manager.isArchivedInMemory(dialog_id, object.getId())) {
+                if (stale == null) {
+                    stale = new ArrayList<>();
+                }
+                stale.add(object.getId());
+            } else {
+                String path = manager.getArchivedMediaPath(dialog_id, object.getId());
+                if (!TextUtils.isEmpty(path) && !path.equals(object.hgramMediaPath)) {
+                    object.hgramMediaPath = path;
+                    object.messageOwner.attachPath = path;
+                    mediaChanged = true;
+                }
+            }
+        }
+        if (stale != null) {
+            long channelId = ChatObject.isChannel(currentChat) ? -dialog_id : 0;
+            processDeletedMessages(stale, channelId, false);
+        }
+        if (mediaChanged) {
+            updateVisibleRows();
+        }
+    }
+
     public void updateVisibleRows() {
         updateVisibleRows(false);
     }
@@ -37684,7 +37867,7 @@ public class ChatActivity extends BaseFragment implements
                     cell.setChecked(false, false, true);
                 }
 
-                if (messageObject != null && (!messageObject.deleted || cell.linkedChatId != linkedChatId) && !suppressUpdateMessageObject) {
+                if (messageObject != null && (!messageObject.deleted || messageObject.isHgramDeleted || cell.linkedChatId != linkedChatId) && !suppressUpdateMessageObject) {
                     cell.setIsUpdating(true);
                     cell.linkedChatId = chatInfo != null ? chatInfo.linked_chat_id : 0;
                     cell.setMessageObject(messageObject, cell.getCurrentMessagesGroup(), cell.isPinnedBottom(), cell.isPinnedTop(), cell.isFirstInChat(), cell.isLastInChatList());
@@ -39004,7 +39187,7 @@ public class ChatActivity extends BaseFragment implements
                     builder.setTitleMultipleLines(true);
                 }
                 final int finalTimestamp = timestamp;
-//                boolean noforwards = isPeerNoForwards() || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards);
+//                boolean noforwards = isPeerNoForwardsWithOverride() || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !(messageObject.isHgramDeleted && HgramContentPolicy.canForwardArchived(messageObject)) && !HgramContentPolicy.allowNoForwardsBypass());
                 CharSequence[] items = new CharSequence[]{
                         LocaleController.getString(R.string.Open),
                         LocaleController.getString(R.string.Copy),
@@ -39400,8 +39583,8 @@ public class ChatActivity extends BaseFragment implements
         if (url == null || getParentActivity() == null) {
             return;
         }
-        boolean noforwards = isPeerNoForwards() || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards);
-        boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure && !NaConfig.INSTANCE.getForceCopy().Bool();
+        boolean noforwards = isPeerNoForwardsWithOverride() || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !(messageObject.isHgramDeleted && HgramContentPolicy.canForwardArchived(messageObject)) && !HgramContentPolicy.allowNoForwardsBypass());
+        boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure;
         if (url instanceof URLSpanMono) {
             if (!noforwardsOverride || getDialogId() == UserObject.VERIFY) {
                 ((URLSpanMono) url).copyToClipboard();
@@ -39674,7 +39857,8 @@ public class ChatActivity extends BaseFragment implements
 
     private boolean hasSendingMessagesInBotForum;
 
-    public class ChatActivityAdapter extends RecyclerAnimationScrollHelper.AnimatableAdapter {
+    public class ChatActivityAdapter extends RecyclerAnimationScrollHelper.AnimatableAdapter
+            implements HgramChatFilterController.UiListener {
 
         private Context mContext;
         private boolean isBot;
@@ -39715,6 +39899,102 @@ public class ChatActivity extends BaseFragment implements
             mContext = context;
             isBot = currentUser != null && currentUser.bot;
             setHasStableIds(true);
+            // Hgram Privacy Hook: cache-only filter state is refreshed through this listener.
+            HgramChatFilterController.getInstance().addUiListener(this);
+        }
+
+        @Override
+        public void onFilterRulesChanged() {
+            if (isFinished) {
+                return;
+            }
+            // Targeted rebind only: a full notifyDataSetChanged would reset the scroll offset.
+            if (canMergeHgramShortChains()) {
+                rebuildHgramShortChains(getHgramShortMergeSource(), false);
+            }
+            refreshHgramFilterRows(null);
+        }
+
+        @Override
+        public void onFilterDecisionsChanged(int account, long dialogId, Set<Integer> messageIds) {
+            if (isFinished || account != currentAccount
+                    || dialogId != ChatActivity.this.dialog_id) {
+                return;
+            }
+            // Short-merge anchors can change across ids, so refresh all visible rows, not only ids.
+            if (canMergeHgramShortChains()) {
+                rebuildHgramShortChains(getHgramShortMergeSource(), false);
+            }
+            refreshHgramFilterRows(null);
+        }
+
+        @Override
+        public void onFilterDisplayModeChanged() {
+            if (isFinished) {
+                return;
+            }
+            refreshHgramFilterRows(null);
+        }
+
+        private boolean isHgramMessageSelected(int messageId) {
+            return selectedMessagesIds[0].indexOfKey(messageId) >= 0
+                    || selectedMessagesIds[1].indexOfKey(messageId) >= 0;
+        }
+
+        private boolean isHgramOtherHidden(MessageObject message) {
+            return xyz.nextalone.nagram.hgram.HgramAdsFilter.shouldHide(message)
+                    || (NekoConfig.ignoreBlocked.Bool()
+                            && getMessagesController().blockePeers.indexOfKey(
+                                    message.getFromChatId()) >= 0)
+                    || MessageHelper.isReplyToBlockedPeer(currentAccount, message);
+        }
+
+        /**
+         * Deterministic album stub row: the first album member not hidden by an unrelated
+         * feature. Filtering wins over short-merge, so the chosen row renders the collapsed cell
+         * even when its bubble would normally be merged. All other matched album rows get a
+         * GONE/zero-height cell, which yields exactly one tappable stub per album.
+         */
+        private MessageObject hgramFilterStubMessage(MessageObject.GroupedMessages group) {
+            if (group == null || group.messages == null || group.messages.isEmpty()) {
+                return null;
+            }
+            for (MessageObject member : group.messages) {
+                if (member != null && !isHgramOtherHidden(member)) {
+                    return member;
+                }
+            }
+            return null;
+        }
+
+        /** Rebinds only visible message rows; keeps scroll offset and selection ids intact. */
+        private void refreshHgramFilterRows(Set<Integer> messageIds) {
+            if (isFinished || chatListView == null) {
+                return;
+            }
+            final ArrayList<MessageObject> source = getMessages();
+            final ArrayList<Integer> positions = new ArrayList<>();
+            final int childCount = chatListView.getChildCount();
+            for (int i = 0; i < childCount; i++) {
+                final View child = chatListView.getChildAt(i);
+                final int position = chatListView.getChildAdapterPosition(child);
+                if (position < messagesStartRow || position >= messagesEndRow) {
+                    continue;
+                }
+                final int index = position - messagesStartRow;
+                if (index < 0 || index >= source.size()) {
+                    continue;
+                }
+                final MessageObject message = source.get(index);
+                if (messageIds != null && !messageIds.contains(message.getId())) {
+                    continue;
+                }
+                positions.add(position);
+            }
+            for (int position : positions) {
+                notifyItemChanged(position);
+            }
+            chatListView.invalidate();
         }
 
         public void checkRemoveBotForumRowsStartThreadRow(boolean afterSend) {
@@ -39822,14 +40102,16 @@ public class ChatActivity extends BaseFragment implements
         }
 
         private void rebuildHgramShortChains(ArrayList<MessageObject> source) {
+            rebuildHgramShortChains(source, true);
+        }
+
+        private void rebuildHgramShortChains(ArrayList<MessageObject> source, boolean notifyAdapter) {
             hgramShortMergeState.setConversation(hgramShortConversationKey());
             if (!canBuildHgramShortChains() || source == null) {
                 clearHgramShortChains();
                 return;
             }
             final ArrayList<HgramShortMessageMerger.Entry> entries = new ArrayList<>(source.size());
-            final boolean filterEnabled = NaConfig.INSTANCE.getRegexFiltersEnabled().Bool()
-                    && (NaConfig.INSTANCE.getRegexFiltersEnableInChats().Bool() || ChatObject.isChannel(currentChat));
             final boolean ignoreBlocked = NekoConfig.ignoreBlocked.Bool();
             for (MessageObject message : source) {
                 if (message == null || message.isDateObject) continue;
@@ -39845,7 +40127,9 @@ public class ChatActivity extends BaseFragment implements
                         && HgramShortMessageMerger.canMergeText(owner, false,
                                 HgramConfig.getShortMergeMaxChars(), HgramConfig.getShortMergeMaxWords())
                         && (!ignoreBlocked || getMessagesController().blockePeers.indexOfKey(message.getFromChatId()) < 0)
-                        && (!filterEnabled || !AyuFilter.isFiltered(message, null));
+                        // Hgram Privacy Hook: never merge a message that a cached filter decision hides.
+                        && !HgramChatFilterController.getInstance().isFilteredCached(
+                                message, null, dialog_id, true, chatMode == MODE_DEFAULT);
                 entries.add(new HgramShortMessageMerger.Entry(message.getId(), owner != null ? owner.date : 0,
                         message.dateKeyInt, message.isOutOwner() ? Long.MIN_VALUE : message.getFromChatId(),
                         owner != null ? owner.message : null, eligible,
@@ -39864,7 +40148,9 @@ public class ChatActivity extends BaseFragment implements
                 if (chatListView != null && hgramShortMergeState.beginRefresh()) {
                     chatListView.post(() -> {
                         hgramShortMergeState.finishRefresh();
-                        if (chatAdapter == this && getParentActivity() != null) notifyDataSetChanged(true);
+                        if (notifyAdapter && chatAdapter == this && getParentActivity() != null) {
+                            notifyDataSetChanged(true);
+                        }
                     });
                 }
             } else if (result.readChanged) {
@@ -40450,7 +40736,8 @@ public class ChatActivity extends BaseFragment implements
                 cell.setDelegate(getChatMessageCellDelegate());
                 view = cell;
             } else if (viewType == -1000) {
-                view = new View(mContext);
+                // Hgram Privacy Hook: one reusable row for short-merge/ad/filter hidden messages.
+                view = new HgramChatFilterCollapsedCell(mContext, themeDelegate);
             }
             view.setLayoutParams(new RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT));
             return new RecyclerListView.Holder(view);
@@ -40529,6 +40816,32 @@ public class ChatActivity extends BaseFragment implements
 
                 MessageObject message = messages.get(position - messagesStartRow);
                 View view = holder.itemView;
+
+                // Hgram Privacy Hook: collapsed filtered stub / zero-height hidden row.
+                if (view instanceof HgramChatFilterCollapsedCell) {
+                    final HgramChatFilterCollapsedCell filterCell = (HgramChatFilterCollapsedCell) view;
+                    if (message == null) {
+                        filterCell.clear();
+                        return;
+                    }
+                    final MessageObject.GroupedMessages grouped = getGroup(message.getGroupId());
+                    final HgramChatFilterController controller = HgramChatFilterController.getInstance();
+                    final boolean filtered = controller.isFilteredCached(message, grouped, dialog_id,
+                            true, chatMode == MODE_DEFAULT);
+                    final boolean collapse = controller.getDisplayMode()
+                            == HgramChatFilterController.DisplayMode.COLLAPSE;
+                    final MessageObject stubMessage = grouped == null
+                            ? (isHgramOtherHidden(message) ? null : message)
+                            : hgramFilterStubMessage(grouped);
+                    if (filtered && collapse && stubMessage == message) {
+                        filterCell.bind(
+                                LocaleController.getString(R.string.HgramPrivacyFilterCollapsed),
+                                () -> controller.reveal(dialog_id, message, grouped));
+                    } else {
+                        filterCell.clear();
+                    }
+                    return;
+                }
 
                 if (view instanceof ChatMessageCell) {
                     final ChatMessageCell messageCell = (ChatMessageCell) view;
@@ -41093,20 +41406,20 @@ public class ChatActivity extends BaseFragment implements
                 }
 
                 var msg = messages.get(position - messagesStartRow);
+                // --- Hgram Privacy Hook: queue/cached decision before any unrelated hide reason.
+                // This keeps album captions/representatives evaluated even when another feature
+                // would otherwise collapse the row before the filter sees it.
+                final boolean hgramFiltered = msg != null
+                        && HgramChatFilterController.getInstance().shouldFilter(
+                                msg, getGroup(msg.getGroupId()), dialog_id,
+                                true, chatMode == MODE_DEFAULT);
+                if (hgramFiltered && !isHgramMessageSelected(msg.getId())) {
+                    return -1000;
+                }
+                // --- Hgram Privacy Hook
                 if (hgramShortMergeState.shouldHide(msg.getId(), canMergeHgramShortChains())) {
                     return -1000;
                 }
-
-                // --- AyuGram hook
-                if (NaConfig.INSTANCE.getRegexFiltersEnabled().Bool() && (NaConfig.INSTANCE.getRegexFiltersEnableInChats().Bool() || ChatObject.isChannel(currentChat))) {
-                    var group = getGroup(msg.getGroupId());
-                    var msgToCheck = group == null ? msg : group.findCaptionMessageObject();
-
-                    if (AyuFilter.isFiltered(msgToCheck, group)) {
-                        return -1000;
-                    }
-                }
-                // --- AyuGram hook
                 // --- NaGram hook
                 if (xyz.nextalone.nagram.hgram.HgramAdsFilter.shouldHide(msg)) {
                     return -1000;
@@ -47449,7 +47762,9 @@ public class ChatActivity extends BaseFragment implements
                     continue;
                 if (MessageHelper.isReplyToBlockedPeer(currentAccount, messages.get(i)))
                     continue;
-                if (NaConfig.INSTANCE.getRegexFiltersEnabled().Bool() && AyuFilter.isFiltered(messages.get(i), null)) {
+                // Hgram Privacy Hook: don't extend selection through cached filtered rows.
+                if (HgramChatFilterController.getInstance().isFilteredCached(
+                        messages.get(i), null, dialog_id, true, chatMode == MODE_DEFAULT)) {
                     continue;
                 }
                 if (msgId > begin && msgId < end && selectedMessagesIds[0].indexOfKey(msgId) < 0) {
@@ -49738,8 +50053,8 @@ public class ChatActivity extends BaseFragment implements
             allowPin = false;
         }
         allowPin = allowPin && message.getId() > 0 && (message.messageOwner.action == null || message.messageOwner.action instanceof TLRPC.TL_messageActionEmpty) && !message.isExpiredStory() && message.type != MessageObject.TYPE_STORY_MENTION;
-        boolean noforwards = isPeerNoForwards() || message.messageOwner.noforwards || getDialogId() == UserObject.VERIFY;
-        boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure && !NaConfig.INSTANCE.getForceCopy().Bool();
+        boolean noforwards = isPeerNoForwardsWithOverride() || ((message.messageOwner.noforwards && !(message.isHgramDeleted && HgramContentPolicy.canForwardArchived(message))) && !HgramContentPolicy.allowNoForwardsBypass()) || getDialogId() == UserObject.VERIFY;
+        boolean noforwardsOverride = noforwards && !NekoXConfig.disableFlagSecure;
         boolean noforwardsOrPaidMedia = noforwardsOverride || message.type == MessageObject.TYPE_PAID_MEDIA;
         boolean allowUnpin = !isEphemeral && message.getDialogId() != mergeDialogId && allowPin && (pinnedMessageObjects.containsKey(message.getId()) || groupedMessages != null && !groupedMessages.messages.isEmpty() && pinnedMessageObjects.containsKey(groupedMessages.messages.get(0).getId())) && !message.isExpiredStory();
         boolean allowEdit = !isEphemeral && message.canEditMessage(currentChat) && !chatActivityEnterView.hasAudioToSend() && message.getDialogId() != mergeDialogId && message.type != MessageObject.TYPE_STORY && message.type != MessageObject.TYPE_POLL;
@@ -50229,13 +50544,13 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
 
-                boolean noforward = getMessagesController().isChatNoForwards(currentChat);
-                boolean noforwardOverride = noforward && !NekoXConfig.disableFlagSecure && !NaConfig.INSTANCE.getForceCopy().Bool();
+                boolean noforward = getMessagesController().isChatNoForwardsWithOverride(currentChat);
+                boolean noforwardOverride = noforward && !NekoXConfig.disableFlagSecure && !HgramContentPolicy.allowNoForwardsBypass();
 
                 final boolean canForward = !selectedObject.isSponsored()
                     && !isQuickRepliesOrWelcomeMessagesMode()
                     && chatMode != MODE_SCHEDULED
-                    && (!selectedObject.needDrawBluredPreview() || selectedObject.hasExtendedMediaPreview())
+                    && (!selectedObject.needDrawBluredPreview() || selectedObject.hasExtendedMediaPreview() || selectedObject.isHgramDeleted)
                     && !selectedObject.isLiveLocation()
                     && selectedObject.type != MessageObject.TYPE_PHONE_CALL
                     && !noforwards && selectedObject.type != MessageObject.TYPE_SHARING_OFFER
@@ -50438,6 +50753,12 @@ public class ChatActivity extends BaseFragment implements
                         icons.add(R.drawable.msg_report);
                     }
                 }
+                if ((chatMode == MODE_DEFAULT || chatMode == MODE_SAVED) && message != null
+                        && (message.hasHgramEditHistory || HgramHistoryManager.getInstance(currentAccount).hasEditHistory(dialog_id, message.getId()))) {
+                    items.add(LocaleController.getString(R.string.HgramPrivacyEditHistory));
+                    options.add(OPTION_HGRAM_EDIT_HISTORY);
+                    icons.add(R.drawable.msg_recent);
+                }
                 if (message.canDeleteMessage(chatMode == MODE_SCHEDULED, currentChat) && (threadMessageObjects == null || !threadMessageObjects.contains(message))) {
                     items.add(LocaleController.getString(chatMode == MODE_SAVED && threadMessageId != getUserConfig().getClientUserId() ? R.string.Remove : R.string.Delete));
                     options.add(OPTION_DELETE);
@@ -50453,6 +50774,12 @@ public class ChatActivity extends BaseFragment implements
                     items.add(LocaleController.getString(R.string.Copy));
                     options.add(OPTION_COPY);
                     icons.add(R.drawable.msg_copy);
+                }
+                if ((chatMode == MODE_DEFAULT || chatMode == MODE_SAVED) && selectedObject != null
+                        && (selectedObject.hasHgramEditHistory || HgramHistoryManager.getInstance(currentAccount).hasEditHistory(dialog_id, selectedObject.getId()))) {
+                    items.add(LocaleController.getString(R.string.HgramPrivacyEditHistory));
+                    options.add(OPTION_HGRAM_EDIT_HISTORY);
+                    icons.add(R.drawable.msg_recent);
                 }
                 if (!isThreadChat() && chatMode != MODE_SCHEDULED && currentChat != null && primaryMessage != null && (currentChat.has_link || primaryMessage.hasReplies()) && currentChat.megagroup && primaryMessage.canViewThread()) {
                     if (primaryMessage.hasReplies()) {

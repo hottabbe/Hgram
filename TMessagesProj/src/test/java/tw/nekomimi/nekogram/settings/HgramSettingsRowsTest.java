@@ -11,12 +11,13 @@ public class HgramSettingsRowsTest {
     @Test
     public void voskKeepsFullList() {
         int[] rows = HgramSettingsActivity.buildBaseVisibleRows("vosk");
-        assertEquals(54, rows.length);
+        assertEquals(55, rows.length);
         assertTrue(contains(rows, HgramSettingsActivity.ROW_STT_ENGINE));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_VOSK_MODELS));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_EXIF_CLEAN));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_HAPTIC_TOGGLE));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_HIGH_REFRESH_BOOST));
+        assertTrue(contains(rows, HgramSettingsActivity.ROW_PRIVACY_HISTORY));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_HAPTIC_BASE));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_HAPTIC_BASE + 14));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_DOWNLOAD_THREADS));
@@ -28,7 +29,7 @@ public class HgramSettingsRowsTest {
     @Test
     public void sherpaShowsOnlySherpaModels() {
         int[] rows = HgramSettingsActivity.buildBaseVisibleRows("sherpa");
-        assertEquals(55, rows.length);
+        assertEquals(56, rows.length);
         assertTrue(contains(rows, HgramSettingsActivity.ROW_SHERPA_MODEL));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_SHERPA_DEVICE));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_EXIF_CLEAN));
@@ -39,7 +40,7 @@ public class HgramSettingsRowsTest {
     @Test
     public void gigaamShowsOnlyGigaAmModelAndUnknownFallsBackToVosk() {
         int[] gigaam = HgramSettingsActivity.buildBaseVisibleRows("gigaam");
-        assertEquals(55, gigaam.length);
+        assertEquals(56, gigaam.length);
         assertTrue(contains(gigaam, HgramSettingsActivity.ROW_GIGAAM_INFO));
         assertTrue(contains(gigaam, HgramSettingsActivity.ROW_EXIF_CLEAN));
         assertFalse(contains(gigaam, HgramSettingsActivity.ROW_VOSK_MODELS));
@@ -53,19 +54,19 @@ public class HgramSettingsRowsTest {
     @Test
     public void gigaAmInfoDisappearsWhenTranscriptionTurnsOff() {
         int[] on = HgramSettingsActivity.buildBaseVisibleRows("gigaam", true);
-        assertEquals(55, on.length);
+        assertEquals(56, on.length);
         assertTrue(contains(on, HgramSettingsActivity.ROW_GIGAAM_INFO));
         assertTrue(contains(on, HgramSettingsActivity.ROW_GIGAAM_MODEL));
         assertTrue(contains(on, HgramSettingsActivity.ROW_EXIF_CLEAN));
 
         int[] off = HgramSettingsActivity.buildBaseVisibleRows("gigaam", false);
-        assertEquals(54, off.length);
+        assertEquals(55, off.length);
         assertFalse(contains(off, HgramSettingsActivity.ROW_GIGAAM_INFO));
         assertTrue(contains(off, HgramSettingsActivity.ROW_GIGAAM_MODEL));
         assertTrue(contains(off, HgramSettingsActivity.ROW_EXIF_CLEAN));
 
         int[] vosk = HgramSettingsActivity.buildBaseVisibleRows("vosk", false);
-        assertEquals(54, vosk.length);
+        assertEquals(55, vosk.length);
         assertFalse(contains(vosk, HgramSettingsActivity.ROW_GIGAAM_INFO));
         assertFalse(contains(vosk, HgramSettingsActivity.ROW_GIGAAM_MODEL));
         assertTrue(contains(vosk, HgramSettingsActivity.ROW_EXIF_CLEAN));
@@ -95,6 +96,8 @@ public class HgramSettingsRowsTest {
                 HgramSettingsActivity.rowViewType(HgramSettingsActivity.ROW_DOWNLOAD_THREADS));
         assertEquals(HgramSettingsActivity.TYPE_UPLOAD_THREADS,
                 HgramSettingsActivity.rowViewType(HgramSettingsActivity.ROW_UPLOAD_THREADS));
+        assertEquals(HgramSettingsActivity.TYPE_DETAIL_SETTINGS,
+                HgramSettingsActivity.rowViewType(HgramSettingsActivity.ROW_PRIVACY_HISTORY));
     }
 
     @Test

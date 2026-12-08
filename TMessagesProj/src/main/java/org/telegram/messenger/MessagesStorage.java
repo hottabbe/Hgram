@@ -36,6 +36,7 @@ import org.telegram.SQLite.SQLiteException;
 import org.telegram.SQLite.SQLitePreparedStatement;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.messenger.utils.EphemeralMessagesHelper;
+import org.telegram.messenger.hgram.privacy.HgramHistoryManager;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
@@ -14800,6 +14801,36 @@ public class MessagesStorage extends BaseController {
                 ArrayList<Pair<Long, Integer>> idsToDelete = new ArrayList<>();
                 ArrayList<TopicsController.TopicUpdate> topicUpdatesInUi = null;
                 ArrayList<TLRPC.Message> deletedMessages = currentUser == dialogId || dialogId == 0 ? new ArrayList<>() : null;
+                // Hgram Privacy Hook: snapshot rows before messages_v2 is wiped. Only the default
+                // and Saved Messages modes are archived; scheduled/quick-reply/welcome rows are not.
+                final boolean hgramCaptureMode = mode == ChatActivity.MODE_DEFAULT || mode == ChatActivity.MODE_SAVED;
+                ArrayList<HgramHistoryManager.DeletedCandidate> hgramDeletedCandidates = null;
+                LongSparseArray<Boolean> hgramCaptureByDialog = hgramCaptureMode ? new LongSparseArray<>() : null;
+                // Hgram Privacy Hook: messages_topics holds the authoritative topic id. Read it
+                // before the delete instead of trusting a possibly cold forum-type cache.
+                HashMap<Long, Long> hgramTopicIds = null;
+                if (hgramCaptureMode) {
+                    try {
+                        hgramTopicIds = new HashMap<>();
+                        cursor = dialogId != 0
+                                ? database.queryFinalized(String.format(Locale.US, "SELECT uid, mid, topic_id FROM messages_topics WHERE uid = %d AND mid IN(%s)", dialogId, ids))
+                                : database.queryFinalized(String.format(Locale.US, "SELECT uid, mid, topic_id FROM messages_topics WHERE mid IN(%s) AND uid > 0", ids));
+                        while (cursor.next()) {
+                            long uid = cursor.longValue(0);
+                            int mid = cursor.intValue(1);
+                            long topicId = cursor.longValue(2);
+                            hgramTopicIds.put(((long) mid << 32) | (uid & 0xffffffffL), topicId);
+                        }
+                        cursor.dispose();
+                        cursor = null;
+                    } catch (Exception e) {
+                        if (cursor != null) {
+                            cursor.dispose();
+                            cursor = null;
+                        }
+                        checkSQLException(e);
+                    }
+                }
 
                 if (dialogId != 0) {
                     cursor = database.queryFinalized(String.format(Locale.US, "SELECT uid, data, read_state, out, mention, mid FROM messages_v2 WHERE mid IN(%s) AND uid = %d", ids, dialogId));
@@ -14834,17 +14865,46 @@ public class MessagesStorage extends BaseController {
                                 }
                             }
                         }
-                        if (!DialogObject.isEncryptedDialog(did) && !deleteFiles && did != currentUser) {
+                        boolean hgramCapture = false;
+                        if (hgramCaptureByDialog != null) {
+                            int cached = hgramCaptureByDialog.indexOfKey(did);
+                            if (cached >= 0) {
+                                hgramCapture = hgramCaptureByDialog.valueAt(cached);
+                            } else {
+                                hgramCapture = HgramHistoryManager.getInstance(currentAccount).shouldCaptureDeleted(did);
+                                hgramCaptureByDialog.put(did, hgramCapture);
+                            }
+                        }
+                        if (!DialogObject.isEncryptedDialog(did) && !deleteFiles && did != currentUser && !hgramCapture) {
+                            // Hgram Privacy Hook: "delete for me" normally skips deserialization,
+                            // but the archive still needs the blob even when media is kept.
                             continue;
                         }
                         NativeByteBuffer data = cursor.byteBufferValue(1);
                         if (data != null) {
+                            try {
                             TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
                             message.readAttachPath(data, currentUser);
                             if (deletedMessages != null) {
                                 deletedMessages.add(message);
                             }
-                            data.reuse();
+                            if (hgramCapture) {
+                                if (hgramDeletedCandidates == null) {
+                                    hgramDeletedCandidates = new ArrayList<>();
+                                }
+                                long hgramTopicId = 0;
+                                if (hgramTopicIds != null) {
+                                    Long authoritative = hgramTopicIds.get(((long) mid << 32) | (did & 0xffffffffL));
+                                    if (authoritative != null) {
+                                        hgramTopicId = authoritative;
+                                    }
+                                }
+                                if (hgramTopicId == 0) {
+                                    hgramTopicId = MessageObject.getTopicId(currentAccount, message, getForumTypeFlags(did));
+                                }
+                                hgramDeletedCandidates.add(new HgramHistoryManager.DeletedCandidate(
+                                        message, did, hgramTopicId));
+                            }
                             if (DialogObject.isEncryptedDialog(did) || deleteFiles) {
                                 addFilesToDelete(message, filesToDelete, idsToDelete, namesToDelete, false);
                             }
@@ -14859,6 +14919,9 @@ public class MessagesStorage extends BaseController {
                                     }
                                     mids2.add(mid);
                                 }
+                            }
+                            } finally {
+                                data.reuse();
                             }
                         }
                     }
@@ -14961,6 +15024,12 @@ public class MessagesStorage extends BaseController {
                     state = null;
                     database.commitTransaction();
                     data.reuse();
+                }
+
+                // Hgram Privacy Hook: serialize/open media before the files are deleted and the rows
+                // are removed below. The manager posts the expensive copy/insert off this thread.
+                if (hgramDeletedCandidates != null) {
+                    HgramHistoryManager.getInstance(currentAccount).onMessagesDeleted(hgramDeletedCandidates, currentUser);
                 }
 
                 deleteFromDownloadQueue(idsToDelete, true);
@@ -15530,6 +15599,9 @@ public class MessagesStorage extends BaseController {
     }
 
     private ArrayList<Long> markMessagesAsDeletedInternal(long channelId, int mid, boolean deleteFiles) {
+        // Hgram Privacy Hook: this is the bulk channel-availability path (updateChannelAvailable-
+        // Messages / clear history). It is intentionally not archived; only per-message deletions
+        // are captured, so ordinary members cannot grow a full-channel archive from one update.
         SQLiteCursor cursor = null;
         SQLitePreparedStatement state = null;
         try {
@@ -16295,6 +16367,8 @@ public class MessagesStorage extends BaseController {
             SQLitePreparedStatement state_tasks = null;
             SQLitePreparedStatement state3 = null;
             SQLiteCursor cursor = null;
+            HgramHistoryManager.PreparedEdits hgramPreparedEdits = null;
+            boolean hgramEditsCommitted = false;
             try {
                 final long selfId = getUserConfig().getClientUserId();
                 final boolean scheduled = mode == ChatActivity.MODE_SCHEDULED;
@@ -16446,6 +16520,8 @@ public class MessagesStorage extends BaseController {
                     ArrayList<SavedReactionsUpdate> reactionUpdates = dialogId == selfId ? new ArrayList<>() : null;
                     Integer lastMessageId = null;
                     Long lastMessageGroupId = null;
+                    // Hgram Privacy Hook: pre-edit snapshots collected below, written after commit.
+                    ArrayList<HgramHistoryManager.EditCandidate> hgramEdits = null;
 
                     state_messages_topics = database.executeFast("REPLACE INTO messages_topics VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
                     state_messages = database.executeFast("REPLACE INTO messages_v2 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)");
@@ -16484,9 +16560,9 @@ public class MessagesStorage extends BaseController {
                             if (exist = cursor.next()) {
                                 NativeByteBuffer data = cursor.byteBufferValue(1);
                                 if (data != null) {
+                                    try {
                                     TLRPC.Message oldMessage = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
                                     oldMessage.readAttachPath(data, getUserConfig().clientUserId);
-                                    data.reuse();
                                     if (reactionUpdates != null) {
                                         reactionUpdates.add(new SavedReactionsUpdate(selfId, oldMessage, message));
                                     }
@@ -16513,10 +16589,20 @@ public class MessagesStorage extends BaseController {
                                     if (!sameMedia) {
                                         addFilesToDelete(oldMessage, filesToDelete, idsToDelete, namesToDelete, false);
                                     }
+                                    // Hgram Privacy Hook: keep the pre-edit blob/media. The media
+                                    // descriptor is opened later, before deleteFiles() runs.
+                                    if (hgramEdits == null) {
+                                        hgramEdits = new ArrayList<>();
+                                    }
+                                    hgramEdits.add(new HgramHistoryManager.EditCandidate(
+                                            oldMessage, message, dialogId, !sameMedia));
                                     NativeByteBuffer customParams = cursor.byteBufferValue(6);
                                     MessageCustomParamsHelper.readLocalParams(message, customParams);
                                     if (customParams != null) {
                                         customParams.reuse();
+                                    }
+                                    } finally {
+                                        data.reuse();
                                     }
                                 }
                                 boolean oldMention = cursor.intValue(3) != 0;
@@ -16832,6 +16918,9 @@ public class MessagesStorage extends BaseController {
                             getMediaDataController().putBotKeyboard(topicKey, botKeyboards.get(topicKey));
                         }
                     }
+                    // Hgram Privacy Hook: open media descriptors before the old files are removed.
+                    hgramPreparedEdits = hgramEdits == null ? null
+                            : HgramHistoryManager.getInstance(currentAccount).prepareEdits(dialogId, hgramEdits);
                     deleteFromDownloadQueue(idsToDelete, false);
                     AndroidUtilities.runOnUIThread(() -> getFileLoader().cancelLoadFiles(namesToDelete));
                     getFileLoader().deleteFiles(filesToDelete, 0);
@@ -16853,6 +16942,12 @@ public class MessagesStorage extends BaseController {
 
                     database.commitTransaction();
 
+                    // Hgram Privacy Hook: persist pre-edit snapshots only after cache4 committed.
+                    if (hgramPreparedEdits != null) {
+                        HgramHistoryManager.getInstance(currentAccount).commitEdits(hgramPreparedEdits);
+                    }
+                    hgramEditsCommitted = true;
+
                     if (createDialog || updateDialogs) {
                         updateDialogsWithDeletedMessages(dialogId, channelId, new ArrayList<>(), null);
                     }
@@ -16869,6 +16964,11 @@ public class MessagesStorage extends BaseController {
             } catch (Exception e) {
                 checkSQLException(e);
             } finally {
+                // Hgram Privacy Hook: guaranteed release if the transaction failed between capture
+                // and commit. commitEdits() only runs on the success path.
+                if (hgramPreparedEdits != null && !hgramEditsCommitted) {
+                    HgramHistoryManager.getInstance(currentAccount).releasePreparedEdits(hgramPreparedEdits);
+                }
                 if (database != null) {
                     database.commitTransaction();
                 }

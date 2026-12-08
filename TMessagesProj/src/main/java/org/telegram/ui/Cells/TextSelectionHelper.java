@@ -79,6 +79,7 @@ import tw.nekomimi.nekogram.transtale.TranslateDb;
 import tw.nekomimi.nekogram.transtale.Translator;
 import tw.nekomimi.nekogram.utils.AlertUtil;
 import tw.nekomimi.nekogram.utils.ProxyUtil;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
 import xyz.nextalone.nagram.NaConfig;
 import xyz.nextalone.nagram.helper.SystemAiServiceHelper;
 
@@ -4179,7 +4180,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
     }
 
     protected boolean canCopyOverride() {
-        return NaConfig.INSTANCE.getForceCopy().Bool() || canCopy();
+        return HgramContentPolicy.allowNoForwardsBypass() || canCopy();
     }
 
     protected boolean canCopy() {

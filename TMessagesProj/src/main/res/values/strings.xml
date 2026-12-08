@@ -11797,7 +11797,7 @@
     <string name="HgramNotifMediaStyleCustom">Custom image</string>
     <string name="HgramResetSettings">Reset Hgram settings</string>
     <string name="HgramResetSettingsTitle">Reset Hgram settings?</string>
-    <string name="HgramResetSettingsMessage">All Hgram options will return to defaults. Hidden chats, passcodes, shortcuts and cache will not be changed.</string>
+    <string name="HgramResetSettingsMessage">Legacy Hgram options will return to defaults. Privacy and history settings, hidden chats, passcodes, shortcuts and cache will not be changed.</string>
     <string name="HgramResetSettingsDone">Hgram settings reset</string>
     <string name="HgramSearchHint">Search settings</string>
     <string name="HgramSearchNoResults">Nothing found</string>
@@ -12014,4 +12014,73 @@
     <string name="HgramTactileTapCount">Keep tapping · %1$d/%2$d</string>
     <string name="HgramTactilePercent">%1$d%%</string>
     <string name="HgramTactileMs">%1$d ms</string>
+
+    <string name="HgramPrivacySettingsTitle">Privacy and history</string>
+    <string name="HgramPrivacySettingsHint">Deleted messages, edit history, filtered-message display and storage cleanup.</string>
+    <string name="HgramPrivacySettingsStatusOff">Off</string>
+    <string name="HgramPrivacySettingsStatusGhost">Ghost mode on</string>
+    <string name="HgramPrivacySettingsStatusHistory">Deleted messages saved</string>
+    <string name="HgramPrivacySettingsStatusBoth">Ghost mode on · history on</string>
+    <string name="HgramPrivacySettingsStatusFilters">Filters on</string>
+    <string name="HgramPrivacySettingsStatusCustom">Custom</string>
+    <string name="HgramPrivacyMasterOff">Turn on the main switch first</string>
+
+    <string name="HgramPrivacyHistoryHeader">History and deleted messages</string>
+    <string name="HgramPrivacySaveDeleted">Save deleted messages</string>
+    <string name="HgramPrivacySaveDeletedInfo">Keep messages after they are deleted, including channel posts.</string>
+    <string name="HgramPrivacySavePrivate">Private chats</string>
+    <string name="HgramPrivacySaveGroups">Groups</string>
+    <string name="HgramPrivacySaveChannels">Channels</string>
+    <string name="HgramPrivacyIgnoreOwnDeletes">Don\'t save my own deletions</string>
+    <string name="HgramPrivacySaveEdits">Save edit history</string>
+    <string name="HgramPrivacySaveMedia">Save media</string>
+    <string name="HgramPrivacySaveDeletedMedia">Save deleted media</string>
+    <string name="HgramPrivacySaveMediaInfo">Keep local copies of photos, videos and files from deleted messages.</string>
+    <string name="HgramPrivacyKeepAfterKick">Keep chats after kick or ban</string>
+    <string name="HgramPrivacyDeletedMark">Deleted message label</string>
+    <string name="HgramPrivacyEditedMark">Edited message label</string>
+    <string name="HgramPrivacyDeletedMarkDefault">deleted</string>
+    <string name="HgramPrivacyEditedMarkDefault">edited</string>
+    <string name="HgramPrivacyMarkUseDefault">Use default</string>
+    <string name="HgramPrivacyMarkPreview">Preview: %1$s</string>
+    <string name="HgramPrivacyMarkHint">Shown before the message time. Leave empty for the default label.</string>
+    <string name="HgramPrivacyMarkSaved">Label saved</string>
+    <string name="HgramPrivacyHistoryInfo">Saved messages and revisions stay only on this device. Labels are shown in chats.</string>
+
+    <string name="HgramPrivacyContentHeader">Content</string>
+    <string name="HgramPrivacySaveTtl">Save self-destructing media</string>
+    <string name="HgramPrivacySaveTtlInfo">Keep view-once photos, videos and voice messages locally.</string>
+    <string name="HgramPrivacyFilterMode">Filtered messages</string>
+    <string name="HgramPrivacyFilterModeInfo">Rules are configured in Neko settings → Experimental → Regex filters. Choose how matching messages are shown in chats.</string>
+    <string name="HgramPrivacyFilterModeCollapse">Collapse</string>
+    <string name="HgramPrivacyFilterModeHide">Hide</string>
+    <string name="HgramPrivacyContentInfo">These options affect only this client. Ghost mode, Force copy, screenshots and sponsored messages keep their original switches.</string>
+
+    <string name="HgramPrivacyStorageHeader">History storage</string>
+    <string name="HgramPrivacyStorageSize">Storage used</string>
+    <string name="HgramPrivacyStorageLoading">Calculating…</string>
+    <string name="HgramPrivacyStorageInfo">Includes the message database, WAL/SHM files and saved media.</string>
+    <string name="HgramPrivacyClearHistory">Clear history</string>
+    <string name="HgramPrivacyClearHistoryInfo">Remove saved deleted messages, edit history and their media.</string>
+    <string name="HgramPrivacyClearOlder30">Older than 30 days</string>
+    <string name="HgramPrivacyClearAll">Clear everything</string>
+    <string name="HgramPrivacyClearConfirmTitle">Clear history?</string>
+    <string name="HgramPrivacyClearConfirmOlder">Delete saved messages and media older than 30 days for this account?</string>
+    <string name="HgramPrivacyClearConfirmAll">Delete all saved messages, edit history and media for this account? This cannot be undone.</string>
+    <string name="HgramPrivacyClearing">Clearing…</string>
+    <string name="HgramPrivacyCleared">History cleared</string>
+    <string name="HgramPrivacyClearFailed">Could not clear history</string>
+    <string name="HgramPrivacyHistoryLoadError">Could not load history data</string>
+
+    <string name="HgramPrivacyFilterCollapsed">Collapsed</string>
+
+    <string name="HgramPrivacyEditHistory">Edit history</string>
+    <string name="HgramPrivacyEditOriginal">Original</string>
+    <string name="HgramPrivacyEditRevision">Edit #%1$d</string>
+    <string name="HgramPrivacyEditCurrent">Current</string>
+    <string name="HgramPrivacyEditCopied">Version copied</string>
+    <string name="HgramPrivacyEditMedia">Media</string>
+    <string name="HgramPrivacyEditVersionCount">Versions: %1$d</string>
+    <string name="HgramPrivacyMediaUnavailable">Media unavailable</string>
+    <string name="HgramPrivacyCopyUnavailable">Copy unavailable</string>
 </resources>

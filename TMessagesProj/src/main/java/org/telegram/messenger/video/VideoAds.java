@@ -75,7 +75,7 @@ import org.telegram.ui.Stories.DarkThemeResourceProvider;
 import java.util.ArrayList;
 import java.util.Objects;
 
-import tw.nekomimi.nekogram.NekoConfig;
+import xyz.nextalone.nagram.hgram.HgramAdsFilter;
 
 public class VideoAds {
 
@@ -179,6 +179,9 @@ public static VideoAds make(
     }
 
     private void init(BulletinFactory bulletinFactory) {
+        if (HgramAdsFilter.isHideSponsoredEnabled()) {
+            return;
+        }
         this.bulletinFactory = bulletinFactory;
         this.lastTime = System.currentTimeMillis();
         this.first = true;
@@ -196,7 +199,7 @@ public static VideoAds make(
     private int requestId;
     private boolean loading, loaded;
     private void load() {
-        if (loading || loaded) return;
+        if (HgramAdsFilter.isHideSponsoredEnabled() || loading || loaded) return;
 
         if (UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
             return;
@@ -329,7 +332,7 @@ public static VideoAds make(
         closeDrawable.setColor(Theme.getColor(Theme.key_featuredStickers_addButton, bulletinFactory.getResourcesProvider()));
         layout.buttonView.setImageDrawable(closeDrawable);
         layout.buttonView.setOnClickListener(v -> {
-            if (NekoConfig.hideSponsoredMessage.Bool() || closeDrawable.isCrossAvailable()) {
+            if (HgramAdsFilter.isHideSponsoredEnabled() || closeDrawable.isCrossAvailable()) {
                 if (bulletin != null) {
                     bulletin.hide();
                 }

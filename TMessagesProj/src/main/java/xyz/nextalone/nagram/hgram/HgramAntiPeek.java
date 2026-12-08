@@ -487,6 +487,14 @@ public final class HgramAntiPeek {
         return active;
     }
 
+    /**
+     * The global feature switch. It is shared by every account and chat: when it is off,
+     * neither the gesture nor the chat menu may turn the mask on.
+     */
+    public static boolean isAvailable() {
+        return HgramConfig.isAntiPeekGestureEnabled();
+    }
+
     public static void setActive(boolean value) {
         setActive(value, false);
     }
@@ -521,6 +529,10 @@ public final class HgramAntiPeek {
     }
 
     public static void toggle() {
+        // Turning the mask off is always allowed; turning it on requires the global switch.
+        if (!active && !isAvailable()) {
+            return;
+        }
         setActive(!active);
     }
 
@@ -559,8 +571,7 @@ public final class HgramAntiPeek {
         temporaryRestoreRunnable = () -> {
             temporaryRestoreRunnable = null;
             temporaryRevealActive = false;
-            final boolean allowed = temporaryRevealWasActive
-                    && (!temporaryGestureOrigin || HgramConfig.isAntiPeekGestureEnabled());
+            final boolean allowed = temporaryRevealWasActive && isAvailable();
             temporaryRevealWasActive = false;
             if (allowed) {
                 setActive(true, true);
@@ -575,8 +586,7 @@ public final class HgramAntiPeek {
 
     public static void cancelTemporaryReveal(boolean restoreMask) {
         final boolean wasTemporary = temporaryRevealActive;
-        final boolean allowed = temporaryRevealWasActive
-                && (!temporaryGestureOrigin || HgramConfig.isAntiPeekGestureEnabled());
+        final boolean allowed = temporaryRevealWasActive && isAvailable();
         if (temporaryRestoreRunnable != null) {
             AndroidUtilities.cancelRunOnUIThread(temporaryRestoreRunnable);
             temporaryRestoreRunnable = null;

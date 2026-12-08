@@ -64,6 +64,7 @@ import org.telegram.messenger.ringtone.RingtoneDataStore;
 import org.telegram.messenger.utils.tlutils.AmountUtils;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
+import org.telegram.messenger.hgram.privacy.HgramContentPolicy;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
@@ -243,6 +244,12 @@ public class MessageObject {
     public String monthKey;
     public boolean deleted;
     public boolean deletedByThanos;
+    /** Hgram Privacy Hook: row restored from the local deleted-message archive. */
+    public boolean isHgramDeleted;
+    /** Hgram Privacy Hook: the local archive holds edit revisions for this message. */
+    public boolean hasHgramEditHistory;
+    /** Hgram Privacy Hook: per-message archived media file (photo bubble, viewer). */
+    public String hgramMediaPath;
     public float audioProgress;
     public float forceSeekTo = -1;
     public int audioProgressMs;
@@ -798,6 +805,9 @@ public class MessageObject {
         messageOwner.premiumEffectWasPlayed = old.messageOwner.premiumEffectWasPlayed;
         forcePlayEffect = old.forcePlayEffect;
         wasJustSent = old.wasJustSent;
+        isHgramDeleted = old.isHgramDeleted;
+        hasHgramEditHistory = old.hasHgramEditHistory;
+        hgramMediaPath = old.hgramMediaPath;
         if (messageOwner.reactions != null && messageOwner.reactions.results != null && !messageOwner.reactions.results.isEmpty() && old.messageOwner.reactions != null && old.messageOwner.reactions.results != null) {
             for (int i = 0; i < messageOwner.reactions.results.size(); i++) {
                 TLRPC.ReactionCount reactionCount = messageOwner.reactions.results.get(i);
@@ -12100,7 +12110,8 @@ public class MessageObject {
     public boolean canForwardMessage() {
         if (isQuickReply()) return false;
         if (type == TYPE_GIFT_STARS || type == TYPE_GIFT_THEME_UPDATE || type == TYPE_SUGGEST_BIRTHDAY || type == TYPE_GIFT_OFFER || type == TYPE_SHARING_OFFER || type == TYPE_COMMUNITY_CHANGED) return false;
-        return !(messageOwner instanceof TLRPC.TL_message_secret) && !needDrawBluredPreview() && !isLiveLocation() && type != MessageObject.TYPE_PHONE_CALL && !isSponsored() && !messageOwner.noforwards;
+        if (isHgramDeleted) return HgramContentPolicy.canForwardArchived(this);
+        return !(messageOwner instanceof TLRPC.TL_message_secret) && !needDrawBluredPreview() && !isLiveLocation() && type != MessageObject.TYPE_PHONE_CALL && !isSponsored() && (HgramContentPolicy.allowNoForwardsBypass() || !messageOwner.noforwards);
     }
 
     public boolean canEditMedia() {
@@ -12421,6 +12432,15 @@ public class MessageObject {
         File cacheFile = null;
         attachPathExists = false;
         mediaExists = false;
+        if (!TextUtils.isEmpty(hgramMediaPath)) {
+            File archived = new File(hgramMediaPath);
+            if (archived.isFile()) {
+                // Per-message archived media: keep the bubble/viewer working after cache cleanup.
+                attachPathExists = true;
+                mediaExists = true;
+                return;
+            }
+        }
         if (type == TYPE_EXTENDED_MEDIA_PREVIEW) {
             TLRPC.TL_messageExtendedMediaPreview preview = (TLRPC.TL_messageExtendedMediaPreview) messageOwner.media.extended_media.get(0);
             if (preview.thumb != null) {

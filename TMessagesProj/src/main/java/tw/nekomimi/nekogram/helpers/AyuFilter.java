@@ -162,11 +162,18 @@ public class AyuFilter {
 
     private static volatile ArrayList<FilterModel> filterModels;
     private static final ConcurrentHashMap<Long, ConcurrentHashMap<Integer, Boolean>> filteredCache = new ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicInteger revision =
+            new java.util.concurrent.atomic.AtomicInteger();
 
     public static void clearCache() {
         synchronized (CACHE_LOCK) {
             filteredCache.clear();
         }
+    }
+
+    /** Monotonic rule-set revision; changes after every successful cache rebuild. */
+    public static int getRevision() {
+        return revision.get();
     }
 
     public static void rebuildCache() {
@@ -185,12 +192,17 @@ public class AyuFilter {
         }
 
         synchronized (CACHE_LOCK) {
-        filterModels = ready;
+            filterModels = ready;
             filteredCache.clear();
+            revision.incrementAndGet();
         }
     }
 
-    private static boolean isFiltered(CharSequence text, long dialogId) {
+    /**
+     * Text/dialog matcher shared by chat previews, downloads and the Hgram collapse/hide bridge.
+     * Compiled patterns are immutable, so this is safe to call from a worker thread.
+     */
+    public static boolean isFiltered(CharSequence text, long dialogId) {
         if (!NaConfig.INSTANCE.getRegexFiltersEnabled().Bool()) {
             return false;
         }
@@ -199,7 +211,16 @@ public class AyuFilter {
             return false;
         }
 
-        for (var pattern : filterModels) {
+        ArrayList<FilterModel> models = filterModels;
+        if (models == null) {
+            rebuildCache();
+            models = filterModels;
+        }
+        if (models == null) {
+            return false;
+        }
+
+        for (var pattern : models) {
             if (!pattern.isEnabled(dialogId)) {
                 continue;
             }
@@ -208,6 +229,24 @@ public class AyuFilter {
             }
         }
 
+        return false;
+    }
+
+    /** True when at least one enabled rule applies to this dialog. */
+    public static boolean hasEnabledRules(long dialogId) {
+        ArrayList<FilterModel> models = filterModels;
+        if (models == null) {
+            rebuildCache();
+            models = filterModels;
+        }
+        if (models == null) {
+            return false;
+        }
+        for (var pattern : models) {
+            if (pattern.isEnabled(dialogId)) {
+                return true;
+            }
+        }
         return false;
     }
 
@@ -267,18 +306,18 @@ public class AyuFilter {
         }
 
         public boolean defaultStatus() {
-            return enabledGroups.contains(0L);
+            return enabledGroups != null && enabledGroups.contains(0L);
         }
 
         public boolean isEnabled(Long id) {
             boolean status = defaultStatus();
             if (id == 0L) return status;
             if (status) {
-                if (disabledGroups.contains(id)) {
+                if (disabledGroups != null && disabledGroups.contains(id)) {
                     return false;
                 }
             } else {
-                if (enabledGroups.contains(id)) {
+                if (enabledGroups != null && enabledGroups.contains(id)) {
                     return true;
                 }
             }
@@ -286,6 +325,12 @@ public class AyuFilter {
         }
 
         public void setEnabled(boolean enabled, Long id) {
+            if (enabledGroups == null) {
+                enabledGroups = new ArrayList<>();
+            }
+            if (disabledGroups == null) {
+                disabledGroups = new ArrayList<>();
+            }
             enabledGroups.remove(id);
             disabledGroups.remove(id);
             if (enabled) {

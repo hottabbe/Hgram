@@ -20,7 +20,8 @@ public final class HgramOcrProtection {
      * @param ttl message TTL in seconds
      * @param hasSecureDocuments viewer holds secure documents
      * @param embedVideo embedded video viewer
-     * @param allowCopyOverrides {@code NekoXConfig.disableFlagSecure || NaConfig.getForceCopy}
+     * @param allowCopyOverrides {@code HgramContentPolicy.allowNoForwardsBypass() ||
+     *                            HgramContentPolicy.legacyGlobalFlagSecureDisabled()}
      */
     public static boolean isCopyProtected(
             boolean messageNoForwards,
