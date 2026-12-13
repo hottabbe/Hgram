@@ -149,7 +149,7 @@ target_link_libraries(tgcalls_tp PUBLIC srtp)
 # RtpSender::max_bitrate_bps; GroupInstanceReferenceImpl::createPeerConnection shows the path. The
 # custom engine needs the same per-sender rate plus Hgram's ptime/transport preferences. Apply the
 # tracked patch to private copies; the tgcalls submodule and its revision stay untouched.
-set(hgram_tgcalls_patch "${CMAKE_CURRENT_SOURCE_DIR}/patches/hgram-group-call-bitrate.patch")
+set(hgram_tgcalls_patch "${CMAKE_CURRENT_LIST_DIR}/patches/hgram-group-call-bitrate.patch")
 set(hgram_tgcalls_group_sources
         GroupInstanceCustomImpl.cpp
         GroupOpusDred.cpp)
