@@ -43,6 +43,8 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.R;
 import org.telegram.utils.code.highlight.CodeHighlighting;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.ImageLoader;
@@ -241,7 +243,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         });
         links.setOnLinkLongPressListener(span -> {
             if (host == null || message == null) return;
-            links.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            HgramHaptics.play(links, HgramHapticProfile.PLACE_LONG_PRESS);
             host.onLinkLongPress(links, message, album, span);
         });
         body.setTextSize(TypedValue.COMPLEX_UNIT_DIP, bodyTextSize());

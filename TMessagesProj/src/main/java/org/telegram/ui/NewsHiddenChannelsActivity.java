@@ -10,6 +10,7 @@ import android.text.TextUtils;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_feed;
@@ -22,20 +23,26 @@ import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalFragment;
 import org.telegram.ui.Components.UniversalRecyclerView;
 
+import xyz.nextalone.nagram.hgram.HgramSecretSpace;
+
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * [NEWS-SETTINGS] The channels hidden from For you (feed.getHiddenChannels, newest first, paged by next_offset; the
  * search runs on the server by title and username): the standard channel rows (avatar, name, subscribers) with a menu
  * that shows the channel in For you again (feed.setChannelHidden).
  */
-public class NewsHiddenChannelsActivity extends UniversalFragment {
+public class NewsHiddenChannelsActivity extends UniversalFragment implements NotificationCenter.NotificationCenterDelegate {
 
     private static final int PAGE = 50;
 
     /** gets the hidden channels' count after an unhide */
     private final org.telegram.messenger.Utilities.Callback<Integer> onChanged;
     private final ArrayList<Long> hidden = new ArrayList<>();
+    private List<Long> hgramHiddenSnapshot = Collections.emptyList();
+    private boolean hgramSecretSpaceActiveSnapshot;
     /** all hidden channels (not only the search's) */
     private int count;
     private String nextOffset = "";
@@ -68,8 +75,31 @@ public class NewsHiddenChannelsActivity extends UniversalFragment {
             TLRPC.Chat chat = getMessagesStorage().getChatSync(chatId);
             if (chat != null) getMessagesController().putChat(chat, true);
         }
+        hgramHiddenSnapshot = HgramSecretSpace.hiddenList(currentAccount);
+        hgramSecretSpaceActiveSnapshot = HgramSecretSpace.isActive();
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.dialogsNeedReload);
         load(true);
         return super.onFragmentCreate();
+    }
+
+    private boolean isHgramVisible(long chatId) {
+        // News stores positive chat ids; a channel dialog id is negative.
+        return HgramSecretSpace.isVisible(currentAccount, -chatId);
+    }
+
+    /** Refreshes only this page's rows when the Hgram workspace/hidden set changed elsewhere. */
+    private void refreshHgramSecretSpace() {
+        final List<Long> hiddenDialogs = HgramSecretSpace.hiddenList(currentAccount);
+        final boolean active = HgramSecretSpace.isActive();
+        if (hiddenDialogs.equals(hgramHiddenSnapshot) && active == hgramSecretSpaceActiveSnapshot) return;
+        hgramHiddenSnapshot = hiddenDialogs;
+        hgramSecretSpaceActiveSnapshot = active;
+        if (listView != null) listView.adapter.update(true);
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.dialogsNeedReload) refreshHgramSecretSpace();
     }
 
     /** The first page (reset: for the current query) or the next one. */
@@ -178,6 +208,7 @@ public class NewsHiddenChannelsActivity extends UniversalFragment {
     public void onFragmentDestroy() {
         if (searchRunnable != null) AndroidUtilities.cancelRunOnUIThread(searchRunnable);
         if (requestId != 0) getConnectionsManager().cancelRequest(requestId, true);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.dialogsNeedReload);
         super.onFragmentDestroy();
     }
 
@@ -198,12 +229,17 @@ public class NewsHiddenChannelsActivity extends UniversalFragment {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        int visibleRows = 0;
         if (count == 0 && TextUtils.isEmpty(query)) {
             // leaving after the last unhide: no empty state flash
             if (!leavingEmpty && loaded) items.add(UItem.asButton(-1, getString(R.string.NewsSettingsHiddenEmpty)).setEnabled(false));
         } else {
-            for (Long chatId : hidden) items.add(ChannelRow.of(chatId, this::showRowMenu));
-            if (hidden.isEmpty() && loaded && !loading) items.add(UItem.asButton(-1, getString(R.string.NoResult)).setEnabled(false));
+            for (Long chatId : hidden) {
+                if (!isHgramVisible(chatId)) continue;
+                items.add(ChannelRow.of(chatId, this::showRowMenu));
+                visibleRows++;
+            }
+            if (visibleRows == 0 && loaded && !loading) items.add(UItem.asButton(-1, getString(R.string.NoResult)).setEnabled(false));
             if (!endReached && loaded) items.add(UItem.asFlicker(-2, org.telegram.ui.Components.FlickerLoadingView.USERS_TYPE));
         }
         items.add(UItem.asShadow(getString(R.string.NewsSettingsHiddenInfo)));
@@ -211,17 +247,23 @@ public class NewsHiddenChannelsActivity extends UniversalFragment {
 
     /** The row's ⋮ menu: Unhide, Open Channel. */
     private void showRowMenu(long chatId, View anchor) {
+        if (!isHgramVisible(chatId)) return;
         // the row lifts as a white rounded card over the dimmed page
         org.telegram.ui.Components.ItemOptions.makeOptions(this, anchor)
             .setScrimViewBackground(org.telegram.ui.ActionBar.Theme.createRoundRectDrawable(AndroidUtilities.dp(16), getThemedColor(org.telegram.ui.ActionBar.Theme.key_windowBackgroundWhite)))
             .setDimAlpha(0x33)
             .setGravity(android.view.Gravity.RIGHT)
-            .add(R.drawable.msg_message, getString(R.string.NewsSettingsShowInNews), () -> unhide(chatId))
-            .add(R.drawable.msg_viewintopic, getString(R.string.OpenChannel2), () -> openChannel(chatId))
+            .add(R.drawable.msg_message, getString(R.string.NewsSettingsShowInNews), () -> {
+                if (isHgramVisible(chatId)) unhide(chatId);
+            })
+            .add(R.drawable.msg_viewintopic, getString(R.string.OpenChannel2), () -> {
+                if (isHgramVisible(chatId)) openChannel(chatId);
+            })
             .show();
     }
 
     private void openChannel(long chatId) {
+        if (!HgramSecretSpace.canOpenDialog(currentAccount, -chatId)) return;
         android.os.Bundle args = new android.os.Bundle();
         args.putLong("chat_id", chatId);
         if (getMessagesController().checkCanOpenChat(args, this)) presentFragment(new ChatActivity(args));
@@ -230,6 +272,7 @@ public class NewsHiddenChannelsActivity extends UniversalFragment {
     private boolean leavingEmpty;
 
     private void unhide(long chatId) {
+        if (!isHgramVisible(chatId)) return;
         final int index = hidden.indexOf(chatId);
         if (!hidden.remove(chatId)) return;
         count = Math.max(0, count - 1);

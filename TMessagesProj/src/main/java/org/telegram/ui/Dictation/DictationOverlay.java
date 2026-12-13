@@ -35,6 +35,8 @@ import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
 
 public class DictationOverlay extends FrameLayout {
 
@@ -644,7 +646,7 @@ public class DictationOverlay extends FrameLayout {
             invalidate();
             if (hit(ev.getX(), ev.getY()) == p) {
                 try {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    HgramHaptics.play(this, HgramHapticProfile.PLACE_LIST_ITEMS, HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                 } catch (Exception ignore) {}
                 if (p == 0) delegate.onIslandMain();
                 else if (p == 1) delegate.onIslandMenu(anchorView);

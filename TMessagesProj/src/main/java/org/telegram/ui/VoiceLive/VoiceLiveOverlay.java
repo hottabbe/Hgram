@@ -60,6 +60,8 @@ import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
 
 import java.util.ArrayList;
 
@@ -914,7 +916,7 @@ public class VoiceLiveOverlay extends View {
         pressed = -1;
         follow = false;
         flingV = 0;
-        try { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignore) {}
+        try { HgramHaptics.play(this, HgramHapticProfile.PLACE_LIST_ITEMS, HapticFeedbackConstants.KEYBOARD_TAP, 0); } catch (Throwable ignore) {}
         invalidate();
         return (long) (FLY_MS * .74f);
     }
@@ -1708,7 +1710,7 @@ public class VoiceLiveOverlay extends View {
                 pressed = -1;
                 if (p >= 0 && hitAny(x, y) == p) {
                     try {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                        HgramHaptics.play(this, HgramHapticProfile.PLACE_LIST_ITEMS, HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                     } catch (Exception ignore) {}
                     // after this frame: the press is seen to release before the layer leaves
                     post(() -> {

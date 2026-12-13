@@ -44,6 +44,8 @@ import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.chat.ChatInputViewsContainer;
 import org.telegram.ui.Dictation.DictationController;
 import org.telegram.ui.Dictation.DictationGlow;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
 
 import java.util.List;
 
@@ -2619,7 +2621,7 @@ public class VoiceFieldOverlay extends View {
                 }
                 invalidate();
                 if (p >= 0 && hit(e.getX(), e.getY()) == p) {
-                    performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                    HgramHaptics.play(this, HgramHapticProfile.PLACE_LIST_ITEMS, android.view.HapticFeedbackConstants.KEYBOARD_TAP, 0);
                     if (p == 0) delegate.onSendText();
                     else if (p == 1) delegate.onEnhance();
                     else if (p == 4) delegate.onStylesMenu();
@@ -2704,7 +2706,7 @@ public class VoiceFieldOverlay extends View {
         pressed = -1; // the release that follows sends nothing
         invalidate();
         try {
-            performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            HgramHaptics.play(this, HgramHapticProfile.PLACE_LONG_PRESS, android.view.HapticFeedbackConstants.KEYBOARD_TAP, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         } catch (Exception ignore) {}
         delegate.onSendLongPress();
     }

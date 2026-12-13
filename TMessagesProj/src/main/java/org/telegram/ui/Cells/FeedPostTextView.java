@@ -18,7 +18,6 @@ import android.text.TextUtils;
 import android.text.style.LeadingMarginSpan;
 import android.text.style.LineHeightSpan;
 import android.text.style.MetricAffectingSpan;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 
@@ -35,6 +34,8 @@ import org.telegram.ui.Components.QuoteSpan;
 import org.telegram.ui.Components.URLSpanMono;
 import org.telegram.ui.Components.spoilers.SpoilerEffect;
 import org.telegram.utils.code.highlight.CodeHighlighting;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -551,7 +552,7 @@ public class FeedPostTextView extends LinkSpanDrawable.LinksTextView {
                 if (pressedCopy != null && pressedCopy.span.code.code != null) {
                     AndroidUtilities.addToClipboard(pressedCopy.span.code.code);
                     BulletinFactory.global().createCopyBulletin(org.telegram.messenger.LocaleController.getString(R.string.CodeCopied)).show();
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    HgramHaptics.play(this, HgramHapticProfile.PLACE_LIST_ITEMS);
                 }
                 break;
             case TARGET_MONO:

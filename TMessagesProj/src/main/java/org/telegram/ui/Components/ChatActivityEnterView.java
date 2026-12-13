@@ -262,6 +262,8 @@ import tw.nekomimi.nekogram.utils.AlertUtil;
 import tw.nekomimi.nekogram.utils.PGPUtil;
 import tw.nekomimi.nekogram.utils.UIUtil;
 import xyz.nextalone.nagram.NaConfig;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
 import xyz.nextalone.nagram.ui.syntaxhighlight.SyntaxHighlight;
 
 public class ChatActivityEnterView extends FrameLayout implements
@@ -2785,7 +2787,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                         if (t >= 0) {
                             setVoiceTextMode(!voiceTextMode, true);
                             try {
-                                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                                HgramHaptics.play(this, HgramHapticProfile.PLACE_LIST_ITEMS, HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                             } catch (Exception ignore) {}
                         }
                         tabPressed = -1;
@@ -4589,7 +4591,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                                 delegate.needShowMediaBanHint();
                             }
                             if (!NekoConfig.disableVibration.Bool())
-                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                            HgramHaptics.play(this, HgramHapticProfile.PLACE_VOICE_RECORD, HapticFeedbackConstants.KEYBOARD_TAP, 0);
                             sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
                         } else if (!hasRecordVideo || calledRecordRunnable) {
                             startedDraggingX = -1;
@@ -6437,7 +6439,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         }, 100);
         // [DICTATION] no red lid animation: the strip turns into stardust that streams into the bin (it bounces as the last grains enter), then the bin cross-morphs into the smiley
         try {
-            recordDeleteImageView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            HgramHaptics.play(recordDeleteImageView, HgramHapticProfile.PLACE_VOICE_RECORD, HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         } catch (Exception ignore) {}
         if (controlsView != null) controlsView.invalidate();
         // [VOICE-TRASH] the lid opens right away (before the first grains arrive), then the suction progress takes over
@@ -6781,7 +6783,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             if (delegate.getSendAsPeers() != null) {
                 try {
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    HgramHaptics.play(v, HgramHapticProfile.PLACE_LIST_ITEMS, HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                 } catch (Exception ignored) {
                 }
                 if (senderSelectPopupWindow != null) {
@@ -7305,7 +7307,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     private void startLockTransition() {
         AnimatorSet animatorSet = new AnimatorSet();
         try {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            HgramHaptics.play(this, HgramHapticProfile.PLACE_VOICE_RECORD, HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         } catch (Exception ignored) {}
 
         ObjectAnimator translate = ObjectAnimator.ofFloat(this, "lockAnimatedTranslation", startTranslation);
@@ -9779,7 +9781,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         dictGestureCommitted = true;
         if (controlsView != null) controlsView.dictCommitFlash();
         try {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            HgramHaptics.play(this, HgramHapticProfile.PLACE_VOICE_RECORD, HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         } catch (Exception ignore) {}
         startDictationFromRecording(false);
     }
@@ -9820,7 +9822,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         ensureDictation().setMorphCircle(circle, getThemedColor(Theme.key_chat_messagePanelVoiceBackground));
         if (haptic) {
             try {
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                HgramHaptics.play(this, HgramHapticProfile.PLACE_VOICE_RECORD, HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
             } catch (Exception ignore) {}
         }
         ensureDictation().start();
@@ -10997,7 +10999,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             ensureDictation().startEmbedded();
         }
         try {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            HgramHaptics.play(this, HgramHapticProfile.PLACE_VOICE_RECORD, HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         } catch (Exception ignore) {}
     }
 

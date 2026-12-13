@@ -23,7 +23,6 @@ import android.text.style.URLSpan;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -116,6 +115,10 @@ import org.telegram.ui.Components.UniversalRecyclerView;
 import org.telegram.ui.Components.inset.WindowAnimatedInsetsProvider;
 import org.telegram.ui.Components.ViewPagerFixed;
 
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
+import xyz.nextalone.nagram.hgram.HgramSecretSpace;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -160,6 +163,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private static final String EXPANDED_KEY = "news_expanded";
     private static final float MORPH_STIFFNESS = 460f;
     private final FeedState[] feeds = {new FeedState(), new FeedState(), new FeedState()};
+    private List<Long> hgramHiddenSnapshot = Collections.emptyList();
+    private boolean hgramSecretSpaceActiveSnapshot;
     private final ArrayList<TL_feed.InterestCategory> categories = new ArrayList<>();
     private final HashSet<Integer> selectedCategories = new HashSet<>();
     private final HashSet<Integer> savedCategories = new HashSet<>();
@@ -259,6 +264,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         getNotificationCenter().addWeakObserver(this, NotificationCenter.newsSettingsUpdated);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.newsFeedRead);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.dialogsNeedReload);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.dialogsNeedReload);
+        hgramHiddenSnapshot = HgramSecretSpace.hiddenList(currentAccount);
+        hgramSecretSpaceActiveSnapshot = HgramSecretSpace.isActive();
         loadArchiveForSources();
         // [NEWS-SETTINGS] the saved settings without loading a feed; News opens on the tab the user left it on
         shownTab = NewsSettings.isOpenAdded(currentAccount) ? 1 : 0;
@@ -288,6 +296,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             getMessagesStorage().updateNewsFeedState(1, state.offset, state.readPosition);
             updateNewPostsPill(1, true);
         } else if (id == NotificationCenter.dialogsNeedReload) {
+            refreshHgramSecretSpaceFeed();
             // [NEWS-SOURCES] the archive's channels, as they load, are what the archive question counts
             if (NewsHints.isArchiveAnswered(currentAccount)) return;
             int count = NewsSettings.countArchivedChannels(currentAccount);
@@ -618,6 +627,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             for (Object object : state.items) {
                 if (object instanceof MessageObject) {
                     MessageObject message = (MessageObject) object;
+                    if (!HgramSecretSpace.isVisible(currentAccount, message.getDialogId())) continue;
                     if (hiddenChannels != null && hiddenChannels.contains(-message.getDialogId())) continue;
                     // never two prompts side by side
                     if (hint != null && shownPosts == pinchHintSlot) {
@@ -1012,6 +1022,19 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     @Override public GlassSourceRenderNode getFrostedGlassSource() {
         return getBaseSimpleGlass().getFrostedGlassSource();
+    }
+
+    /** Hides/unhides already loaded posts immediately when the Hgram workspace or its hidden set changes. */
+    private void refreshHgramSecretSpaceFeed() {
+        if (destroyed) return;
+        final List<Long> hidden = HgramSecretSpace.hiddenList(currentAccount);
+        final boolean active = HgramSecretSpace.isActive();
+        if (hidden.equals(hgramHiddenSnapshot) && active == hgramSecretSpaceActiveSnapshot) return;
+        hgramHiddenSnapshot = hidden;
+        hgramSecretSpaceActiveSnapshot = active;
+        for (FeedState state : feeds) {
+            if (state.list != null) state.list.adapter.update(false);
+        }
     }
 
     private void update(FeedState state) {
@@ -1956,6 +1979,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private void openMessage(int page, MessageObject message) {
         Bundle args = new Bundle();
         long dialogId = message.getDialogId();
+        if (!HgramSecretSpace.canOpenDialog(currentAccount, dialogId)) return;
         args.putLong(dialogId < 0 ? "chat_id" : "user_id", Math.abs(dialogId));
         args.putInt("message_id", message.getId());
         args.putBoolean("from_news", true);
@@ -2141,6 +2165,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         getNotificationCenter().removeObserver(this, NotificationCenter.newsSettingsUpdated);
         getNotificationCenter().removeObserver(this, NotificationCenter.newsFeedRead);
         getNotificationCenter().removeObserver(this, NotificationCenter.dialogsNeedReload);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.dialogsNeedReload);
         Bulletin.removeDelegate(this);
         super.onFragmentDestroy();
         for (FeedState state : feeds) {
@@ -2397,9 +2422,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void haptic() {
-        try {
-            if (fragmentView != null) fragmentView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-        } catch (Exception ignore) {}
+        HgramHaptics.play(fragmentView, HgramHapticProfile.PLACE_LIST_ITEMS);
     }
 
     // MARK: [NEWS-ADS] trial sponsored posts
@@ -2809,6 +2832,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     /** The post's channel opened as a preview at the post (highlighted), with its actions under it. */
     private void showPostChatPreview(int page, MessageObject message, ArrayList<MessageObject> messages, boolean recommended) {
         if (getParentActivity() == null || AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) return;
+        if (!HgramSecretSpace.canOpenDialog(currentAccount, message.getDialogId())) return;
         Bundle args = new Bundle();
         args.putLong("chat_id", -message.getDialogId());
         args.putInt("message_id", message.getId());
@@ -3434,7 +3458,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             // id); a user not loaded opens nothing, as in a chat.
             boolean mention = span instanceof URLSpanUserMention;
             TLRPC.User user = mention ? getMessagesController().getUser(Utilities.parseLong(((URLSpanUserMention) span).getURL())) : null;
-            if (mention && user == null) return true;
+            if (mention && (user == null || !HgramSecretSpace.canOpenDialog(currentAccount, user.id))) return true;
             // A formatted date opens its menu (NewsLinks), not a page.
             String url = mention ? "@" : span instanceof URLSpan && !(span instanceof FormattedDateSpan) ? ((URLSpan) span).getURL() : null;
             String kind = FeedTelemetry.linkKind(url, url != null && Browser.isInternalUrl(url, null));

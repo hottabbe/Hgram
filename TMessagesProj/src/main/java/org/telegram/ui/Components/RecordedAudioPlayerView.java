@@ -23,6 +23,8 @@ import androidx.annotation.NonNull;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.ui.ActionBar.Theme;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
 
 import java.io.File;
 
@@ -1202,7 +1204,7 @@ public class RecordedAudioPlayerView extends View {
                 setPlaying(false);
                 if (newStyleDelegate != null) newStyleDelegate.onTrimmingChanged(true);
                 try {
-                    performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    HgramHaptics.play(this, HgramHapticProfile.PLACE_VOICE_RECORD, android.view.HapticFeedbackConstants.KEYBOARD_TAP, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                 } catch (Exception ignore) {}
             } else {
                 playPressed = true;

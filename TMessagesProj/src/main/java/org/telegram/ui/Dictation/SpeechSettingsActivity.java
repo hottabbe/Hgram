@@ -32,6 +32,8 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalFragment;
+import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHaptics;
 
 import java.util.ArrayList;
 
@@ -791,7 +793,7 @@ public class SpeechSettingsActivity extends UniversalFragment {
                 pillBounce.setPressed(false);
                 if (was) {
                     if (a == android.view.MotionEvent.ACTION_UP) {
-                        performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                        HgramHaptics.play(this, HgramHapticProfile.PLACE_LIST_ITEMS, android.view.HapticFeedbackConstants.KEYBOARD_TAP, 0);
                         onPillClick();
                     }
                     return true;
