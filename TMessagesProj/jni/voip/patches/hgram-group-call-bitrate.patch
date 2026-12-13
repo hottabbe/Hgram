@@ -1,0 +1,147 @@
+--- a/GroupInstanceCustomImpl.cpp
++++ b/GroupInstanceCustomImpl.cpp
+@@ -87,6 +87,11 @@
+ 
+ namespace tgcalls {
+ 
++// Hgram: variant for the custom engine; keeps the process-wide allocation trial out of non-DRED
++// calls and pins the rate per sender instead. Defined in GroupOpusDred.cpp.
++const char *groupCustomEngineFieldTrialsForConnection(bool isScreencast, bool receive, bool send,
++                                                      uint64_t *mainConnectionToken, bool useAllocation);
++
+ namespace {
+ 
+ template <typename Out>
+@@ -1165,7 +1170,7 @@
+         // A screen share's connection keeps the call's DRED trials (groupCustomEngineFieldTrialsForConnection).
+         webrtc::DeprecatedGlobalFieldTrials::Set(groupCustomEngineFieldTrialsForConnection(
+             _videoContentType == VideoContentType::Screencast, _dredReceiveEnabled, _dredFixedPacketLossPercent > 0,
+-            &_mainConnectionTrialsToken));
++            &_mainConnectionTrialsToken, false));
+         RTC_LOG(LS_INFO) << "GroupInstanceCustomImpl: Opus DRED "
+             << groupOpusDredDescription(_dredFixedPacketLossPercent, _dredReceiveEnabled, _opusDnnWeights);
+ 
+@@ -1961,10 +1966,12 @@
+             _outgoingAudioChannel->SetRtpTransport(_rtpTransport);
+         });
+ 
+-        const uint8_t opusMinBitrateKbps = _outgoingAudioBitrateKbit;
+-        const uint8_t opusMaxBitrateKbps = _outgoingAudioBitrateKbit;
+-        const uint8_t opusStartBitrateKbps = _outgoingAudioBitrateKbit;
+-        const uint8_t opusPTimeMs = 120;
++        // Hgram: 256/320 kbps do not fit uint8_t; codec params are in kbps.
++        const int opusMinBitrateKbps = _outgoingAudioBitrateKbit;
++        const int opusMaxBitrateKbps = _outgoingAudioBitrateKbit;
++        const int opusStartBitrateKbps = _outgoingAudioBitrateKbit;
++        // Hgram: 10 ms packets above the default rate; DRED keeps its upstream 120 ms shape.
++        const uint8_t opusPTimeMs = (_dredFixedPacketLossPercent > 0 || _outgoingAudioBitrateKbit == 32) ? 120 : 10;
+ 
+         webrtc::Codec opusCodec = webrtc::CreateAudioCodec(111, "opus", 48000, 2);
+         opusCodec.AddFeedbackParam(webrtc::FeedbackParam(webrtc::kRtcpFbParamTransportCc));
+@@ -2000,6 +2007,16 @@
+             setRemoteContent(_outgoingAudioChannel, incomingAudioDescription.get(), webrtc::SdpType::kAnswer);
+             disablePayloadTypeDemuxing(_outgoingAudioChannel);
+ 
++            // Hgram: pin this sender's allocation/encoder to the selected bitrate the way
++            // GroupInstanceReferenceImpl does with RtpSender::SetParameters. The process-wide
++            // WebRTC-Audio-Allocation trial is not used for non-DRED group calls (it is shared by
++            // every call and would clamp this sender back to 32 kbps).
++            webrtc::RtpParameters rtpParameters = _outgoingAudioChannel->send_channel()->GetRtpSendParameters(_outgoingAudioSsrc);
++            if (!rtpParameters.encodings.empty()) {
++                rtpParameters.encodings[0].max_bitrate_bps = _outgoingAudioBitrateKbit * 1000;
++                _outgoingAudioChannel->send_channel()->SetRtpSendParameters(_outgoingAudioSsrc, rtpParameters);
++            }
++
+             if (_e2eEncryptDecrypt) {
+                 auto myAudioLevelAndSpeech = _myAudioLevelAndSpeech;
+                 _outgoingAudioChannel->send_channel()->SetEncoderToPacketizerFrameTransformer(_outgoingAudioSsrc, webrtc::make_ref_counted<FrameTransformer>(true, _e2eEncryptDecrypt, int64_t(), _payloadTypeMapping, [myAudioLevelAndSpeech]() -> std::pair<uint8_t, bool> {
+@@ -2425,11 +2442,13 @@
+                 preferences.max_bitrate_bps = std::max(preferences.min_bitrate_bps, (1020 + 32) * 1000);
+             }
+         } else {
+-            preferences.min_bitrate_bps = 32000;
++            // Hgram: the selected audio-only rate, as GroupInstanceReferenceImpl does with
++            // RtpSender::SetParameters. DRED already set _outgoingAudioBitrateKbit to 40.
++            preferences.min_bitrate_bps = _outgoingAudioBitrateKbit * 1024;
+             if (resetStartBitrate) {
+-                preferences.start_bitrate_bps = 32000;
++                preferences.start_bitrate_bps = _outgoingAudioBitrateKbit * 1024;
+             }
+-            preferences.max_bitrate_bps = 32000;
++            preferences.max_bitrate_bps = _outgoingAudioBitrateKbit * 1024;
+         }
+ 
+         settings.min_bitrate_bps = preferences.min_bitrate_bps;
+--- a/GroupOpusDred.cpp
++++ b/GroupOpusDred.cpp
+@@ -41,6 +41,13 @@
+ constexpr char kCustomEngineTrialsReceive[] =
+     "WebRTC-Audio-Allocation/min:32kbps,max:32kbps/" TGCALLS_GROUP_CUSTOM_ENGINE_TRIALS_TAIL
+     TGCALLS_GROUP_DRED_RECEIVE_TRIALS;
++// Hgram: non-DRED calls use a per-sender RtpParameters rate, so a process-wide allocation would
++// only clamp them. DRED sending keeps the upstream 40 kbit/s trial through kCustomEngineTrialsSend.
++constexpr char kCustomEngineTrialsNoAllocation[] =
++    TGCALLS_GROUP_CUSTOM_ENGINE_TRIALS_TAIL;
++constexpr char kCustomEngineTrialsReceiveNoAllocation[] =
++    TGCALLS_GROUP_CUSTOM_ENGINE_TRIALS_TAIL
++    TGCALLS_GROUP_DRED_RECEIVE_TRIALS;
+ constexpr char kCustomEngineTrialsSend[] =
+     "WebRTC-Audio-Allocation/min:40kbps,max:40kbps/" TGCALLS_GROUP_CUSTOM_ENGINE_TRIALS_TAIL;
+ constexpr char kCustomEngineTrialsReceiveSend[] =
+@@ -203,15 +210,24 @@
+     return std::string();
+ }
+ 
+-const char *groupCustomEngineFieldTrials(bool receive, bool send) {
++// Hgram: overload with useAllocation. The two-argument form below is the upstream API used by the
++// tests; the custom engine asks for no allocation on non-DRED calls and pins RtpParameters instead.
++const char *groupCustomEngineFieldTrials(bool receive, bool send, bool useAllocation) {
+     receive = receive && groupOpusDredAvailable();
+     send = send && groupOpusDredAvailable();
++    if (!useAllocation && !send) {
++        return receive ? kCustomEngineTrialsReceiveNoAllocation : kCustomEngineTrialsNoAllocation;
++    }
+     if (receive) {
+         return send ? kCustomEngineTrialsReceiveSend : kCustomEngineTrialsReceive;
+     }
+     return send ? kCustomEngineTrialsSend : kCustomEngineTrials;
+ }
+ 
++const char *groupCustomEngineFieldTrials(bool receive, bool send) {
++    return groupCustomEngineFieldTrials(receive, send, true);
++}
++
+ namespace {
+ 
+ // The running custom-engine main connection's DRED flags (bit 0 receive, bit 1 send) and its token; token 0: none.
+@@ -223,20 +239,26 @@
+ } // namespace
+ 
+ const char *groupCustomEngineFieldTrialsForConnection(bool isScreencast, bool receive, bool send,
+-                                                      uint64_t *token) {
++                                                      uint64_t *token, bool useAllocation) {
+     std::lock_guard<std::mutex> lock(mainConnectionMutex);
+     if (isScreencast) {
+         if (mainConnectionToken != 0) {
+-            return groupCustomEngineFieldTrials((mainConnectionDredFlags & 1) != 0, (mainConnectionDredFlags & 2) != 0);
++            return groupCustomEngineFieldTrials((mainConnectionDredFlags & 1) != 0, (mainConnectionDredFlags & 2) != 0,
++                                                useAllocation);
+         }
+-        return groupCustomEngineFieldTrials(receive, send);
++        return groupCustomEngineFieldTrials(receive, send, useAllocation);
+     }
+     mainConnectionToken = ++lastIssuedMainConnectionToken;
+     mainConnectionDredFlags = (receive ? 1 : 0) | (send ? 2 : 0);
+     if (token) {
+         *token = mainConnectionToken;
+     }
+-    return groupCustomEngineFieldTrials(receive, send);
++    return groupCustomEngineFieldTrials(receive, send, useAllocation);
++}
++
++const char *groupCustomEngineFieldTrialsForConnection(bool isScreencast, bool receive, bool send,
++                                                      uint64_t *token) {
++    return groupCustomEngineFieldTrialsForConnection(isScreencast, receive, send, token, true);
+ }
+ 
+ void groupCustomEngineMainConnectionEnded(uint64_t token) {

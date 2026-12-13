@@ -8,6 +8,7 @@
 
 package org.telegram.messenger;
 
+import org.telegram.messenger.simbinding.SimBindController;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlarmManager;
@@ -90,6 +91,7 @@ public class ApplicationLoader extends Application {
     private static boolean lastDefaultSlow;
     private static boolean defaultNetworkObserved;
     private static boolean networkRefreshScheduled;
+    private static long networkReconnectGeneration;
     private static final Runnable refreshDefaultNetwork = () -> refreshNetworkState(null, false);
     private static long lastNetworkCheckTypeTime;
     private static int lastKnownNetworkType = -1;
@@ -340,14 +342,17 @@ public class ApplicationLoader extends Application {
         xyz.nextalone.nagram.hgram.HgramDcAddressCache.prepareAccount(account);
         Utilities.stageQueue.postRunnable(() -> {
             SendMessagesHelper.getInstance(account).checkUnsentMessages();
+            FeedReports.resume(account);
             ContactsController.getInstance(account).checkAppAccount();
             DownloadController.getInstance(account);
         });
 //        BillingController.getInstance().startConnection();
         // HTML widgets: the isolated engine's process up front, after the app's own start, so that a widget's first
         // frame does not wait for it.
-        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
-                () -> org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext)), 3000);
+        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(() -> {
+            org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext);
+            org.telegram.ui.Dictation.DictationLid.ensureOnStartup(applicationContext);
+        }), 3000);
     }
 
     private static volatile Thread localeWarmupThread;
@@ -474,14 +479,17 @@ public class ApplicationLoader extends Application {
                 super.onActivityStarted(activity);
                 if (wasInBackground) {
                     ensureCurrentNetworkGet(true);
+                    SimBindController.onAppForeground();
                     xyz.nextalone.nagram.hgram.HgramAntiPeek.start(applicationContext);
                 }
             }
 
             @Override
             public void onActivityStopped(Activity activity) {
+                final boolean wasInBackground = isBackground();
                 super.onActivityStopped(activity);
-                if (isBackground()) {
+                if (!wasInBackground && isBackground()) {
+                    SimBindController.onAppBackground();
                     xyz.nextalone.nagram.hgram.HgramAntiPeek.stop();
                 }
             }
@@ -564,7 +572,6 @@ public class ApplicationLoader extends Application {
                     Log.e("TFOSS", "Failed to start push service");
                 }
             });
-
         } else AndroidUtilities.runOnUIThread(() -> {
             applicationContext.stopService(createNotificationsServiceIntent());
 
@@ -575,6 +582,23 @@ public class ApplicationLoader extends Application {
                 alarm.cancel(pendingIntent);
             }
         });
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // The widget engine's isolated process skips the client's start in onCreate, and so does every callback after it.
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            return;
+        }
+        try {
+            LocaleController.getInstance().onDeviceConfigurationChange(newConfig);
+            AndroidUtilities.checkDisplaySize(applicationContext, newConfig);
+            VideoCapturerDevice.checkScreenCapturerSize();
+            AndroidUtilities.resetTabletFlag();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     private static void initPushServices() {
@@ -590,24 +614,6 @@ public class ApplicationLoader extends Application {
                 startPushService();
             }
         }, 1000);
-    }
-
-    @Override
-    public void onConfigurationChanged(Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-
-        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
-            return;
-        }
-
-        try {
-            LocaleController.getInstance().onDeviceConfigurationChange(newConfig);
-            AndroidUtilities.checkDisplaySize(applicationContext, newConfig);
-            VideoCapturerDevice.checkScreenCapturerSize();
-            AndroidUtilities.resetTabletFlag();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
     }
 
     private static long lastNetworkCheck = -1;
@@ -678,25 +684,26 @@ public class ApplicationLoader extends Application {
         lastDefaultOnline = online;
         lastDefaultSlow = slow;
 
+        final long reconnectGeneration = online && (routeChanged || longPause) ? ++networkReconnectGeneration : 0;
         if (resumingAccount != null) {
-            resumingAccount.checkConnection(online, routeChanged || longPause);
+            resumingAccount.checkConnection(online, reconnectGeneration);
         }
         if (changed) {
             for (int account : SharedConfig.activeAccounts) {
-                notifyAccountNetworkChanged(account, resumingAccount, online, routeChanged, slow);
+                notifyAccountNetworkChanged(account, resumingAccount, online, routeChanged ? reconnectGeneration : 0, slow);
             }
             int loginAccount = SharedConfig.loginingAccount;
             if (loginAccount != -1 && !SharedConfig.activeAccounts.contains(loginAccount)) {
-                notifyAccountNetworkChanged(loginAccount, resumingAccount, online, routeChanged, slow);
+                notifyAccountNetworkChanged(loginAccount, resumingAccount, online, routeChanged ? reconnectGeneration : 0, slow);
             }
         }
     }
 
     private static void notifyAccountNetworkChanged(int account, ConnectionsManager resumingAccount,
-                                                    boolean online, boolean routeChanged, boolean slow) {
+                                                    boolean online, long reconnectGeneration, boolean slow) {
         ConnectionsManager manager = ConnectionsManager.getInstance(account);
         if (manager != resumingAccount) {
-            manager.checkConnection(online, routeChanged);
+            manager.checkConnection(online, reconnectGeneration);
         }
         FileLoader.getInstance(account).onNetworkChanged(slow);
     }

@@ -116,64 +116,38 @@ public class SQLiteDatabase {
     }
 
     /**
-     * Strict BEGIN used by the push placeholder path. Unlike {@link #beginTransaction()} it never
-     * silently commits a previous transaction: a nested begin is an error and the flag is set only
-     * after SQLite reported success, so a failed BEGIN leaves the connection outside a transaction.
+     * Stops the statement currently running on this connection: it fails with an interrupt error and its
+     * changes are rolled back. Safe to call from any thread; does nothing if no statement is running.
      */
-    public void beginTransactionChecked() throws SQLiteException {
-        checkOpened();
-        if (inTransaction) {
-            throw new SQLiteException("database already in transaction");
+    public void interrupt() {
+        if (isOpen) {
+            interrupt(sqliteHandle);
         }
-        int errorCode = beginTransactionChecked(sqliteHandle);
-        if (errorCode != 0) {
-            throw new SQLiteException(errorCode, "BEGIN failed with error code " + errorCode);
-        }
-        inTransaction = true;
     }
 
     /**
-     * Strict COMMIT. On failure the flag stays set and the exception is rethrown without retrying:
-     * the caller owns the rollback decision and must not publish anything before a confirmed commit.
+     * While set, a statement of this connection that finds the database locked interrupts {@code other} (the connection
+     * holding the lock) and retries, instead of failing. Pass null to remove. {@code other} must stay open until then.
      */
-    public void commitTransactionChecked() throws SQLiteException {
-        checkOpened();
-        if (!inTransaction) {
-            return;
+    public void setInterruptOnBusy(SQLiteDatabase other) {
+        if (isOpen) {
+            setInterruptOnBusy(sqliteHandle, other != null ? other.sqliteHandle : 0);
         }
-        int errorCode = commitTransactionChecked(sqliteHandle);
-        if (errorCode != 0) {
-            throw new SQLiteException(errorCode, "COMMIT failed with error code " + errorCode);
-        }
-        inTransaction = false;
     }
 
     /**
-     * Strict ROLLBACK. Never falls back to COMMIT; on failure the flag stays set and the exception
-     * is rethrown so the caller can report the still-open transaction.
+     * 0 if this connection has no transaction open; 1 for a read transaction, which includes any cursor that is still
+     * open; 2 for a write transaction; -1 if another thread is using the connection right now. Never blocks.
      */
-    public void rollbackTransactionChecked() throws SQLiteException {
-        checkOpened();
-        if (!inTransaction) {
-            return;
-        }
-        int errorCode = rollbackTransactionChecked(sqliteHandle);
-        if (errorCode != 0) {
-            throw new SQLiteException(errorCode, "ROLLBACK failed with error code " + errorCode);
-        }
-        inTransaction = false;
-    }
-
-    /** True while this connection owns an open transaction (checked or legacy). */
-    public boolean isInTransaction() {
-        return inTransaction;
+    public int tryTransactionState() {
+        return isOpen ? tryTransactionState(sqliteHandle) : 0;
     }
 
 	native long opendb(String fileName, String tempDir) throws SQLiteException;
 	native void closedb(long sqliteHandle) throws SQLiteException;
     native void beginTransaction(long sqliteHandle);
     native void commitTransaction(long sqliteHandle);
-    native int beginTransactionChecked(long sqliteHandle);
-    native int commitTransactionChecked(long sqliteHandle);
-    native int rollbackTransactionChecked(long sqliteHandle);
+    native void interrupt(long sqliteHandle);
+    native int tryTransactionState(long sqliteHandle);
+    native void setInterruptOnBusy(long sqliteHandle, long otherHandle);
 }

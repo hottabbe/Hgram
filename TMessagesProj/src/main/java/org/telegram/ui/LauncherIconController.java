@@ -96,8 +96,9 @@ public class LauncherIconController {
     public static void applySplashThemeIfNeeded(LaunchActivity activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
         SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+        LauncherIcon icon = getCurrentIcon();
         if (preferences.getInt(SPLASH_THEME_VERSION_KEY, 0) == BuildVars.BUILD_VERSION) return;
-        if (setSplashTheme(activity, getCurrentIcon())) {
+        if (setSplashTheme(activity, icon)) {
             preferences.edit().putInt(SPLASH_THEME_VERSION_KEY, BuildVars.BUILD_VERSION).apply();
         }
     }

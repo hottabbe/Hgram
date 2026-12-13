@@ -20,6 +20,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.R;
+import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -351,6 +352,8 @@ public class NekoExperimentalSettingsActivity extends BaseNekoXSettingsActivity 
                 listAdapter.notifyItemChanged(cellGroup.rows.indexOf(ignoreBlockedRepliesRow));
             } else if (key.equals(NaConfig.INSTANCE.getShowChannelIcon().getKey())) {
                 updateRows();
+            } else if (key.equals(NekoConfig.enhancedFileLoader.getKey())) {
+                ConnectionsManager.updateEnhancedFileLoader();
             } else if (key.equals(NaConfig.INSTANCE.getUseSystemNotificationColor().getKey())) {
                 tooltip.showWithAction(0, UndoView.ACTION_NEED_RESATRT, null, null);
             }
@@ -587,6 +590,8 @@ public class NekoExperimentalSettingsActivity extends BaseNekoXSettingsActivity 
             cellGroup.rows.remove(dividerStory);
 
             NekoConfig.localPremium.setConfigBool(false);
+            NekoConfig.enhancedFileLoader.setConfigBool(false);
+            ConnectionsManager.updateEnhancedFileLoader();
             NekoConfig.setGhostMode(false);
             NaConfig.INSTANCE.getForceCopy().setConfigBool(false);
             NaConfig.INSTANCE.getDisableFlagSecure().setConfigBool(false);

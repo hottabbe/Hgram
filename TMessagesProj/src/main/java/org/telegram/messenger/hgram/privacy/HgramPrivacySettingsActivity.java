@@ -366,7 +366,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
                 final HeaderCell header = (HeaderCell) holder.itemView;
                 header.setTextSize(16);
                 header.setTextColor(Theme.multAlpha(
-                        Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider),
+                        Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, getResourceProvider()),
                         0.55f));
                 header.setTopMargin(12);
                 header.setBottomMargin(2);
@@ -442,7 +442,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
             return;
         }
         final HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(
-                getParentActivity(), resourcesProvider)
+                getParentActivity(), getResourceProvider())
                 .title(LocaleController.getString(R.string.HgramPrivacyClearHistory))
                 .message(LocaleController.getString(R.string.HgramPrivacyClearHistoryInfo))
                 .option(LocaleController.getString(R.string.HgramPrivacyClearOlder30), false,
@@ -457,7 +457,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
         if (getParentActivity() == null) {
             return;
         }
-        final AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), resourcesProvider)
+        final AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                 .asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramPrivacyClearConfirmTitle))
                 .setMessage(LocaleController.getString(olderThanDays == 0
@@ -471,7 +471,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
             final View positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             if (positive instanceof TextView) {
                 ((TextView) positive).setTextColor(
-                        Theme.getColor(Theme.key_text_RedRegular, resourcesProvider));
+                        Theme.getColor(Theme.key_text_RedRegular, getResourceProvider()));
             }
         });
         dialog.show();
@@ -543,7 +543,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
 
         final TextView preview = new TextView(activity);
         preview.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        preview.setTextColor(Theme.getColor(Theme.key_dialogTextGray, resourcesProvider));
+        preview.setTextColor(Theme.getColor(Theme.key_dialogTextGray, getResourceProvider()));
         preview.setPadding(AndroidUtilities.dp(2), AndroidUtilities.dp(8),
                 AndroidUtilities.dp(2), 0);
         final Runnable updatePreview = () -> {
@@ -567,7 +567,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
         container.addView(preview, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        new AlertDialog.Builder(activity, resourcesProvider)
+        new AlertDialog.Builder(activity, getResourceProvider())
                 .asSettingsSheet()
                 .setTitle(LocaleController.getString(deleted
                         ? R.string.HgramPrivacyDeletedMark : R.string.HgramPrivacyEditedMark))
@@ -597,8 +597,8 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
 
     private void styleDialogInput(EditText input) {
         input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-        input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider));
-        input.setHintTextColor(Theme.getColor(Theme.key_dialogTextGray, resourcesProvider));
+        input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, getResourceProvider()));
+        input.setHintTextColor(Theme.getColor(Theme.key_dialogTextGray, getResourceProvider()));
         input.setBackground(Theme.createEditTextDrawable(getParentActivity(), true));
         final int padding = AndroidUtilities.dp(10);
         input.setPadding(padding, padding, padding, padding);
@@ -614,7 +614,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
         }
         final HgramChatFilterController controller = HgramChatFilterController.getInstance();
         final HgramChatFilterController.DisplayMode current = controller.getDisplayMode();
-        new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+        new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                 .title(LocaleController.getString(R.string.HgramPrivacyFilterMode))
                 .message(LocaleController.getString(R.string.HgramPrivacyFilterModeInfo))
                 .option(LocaleController.getString(R.string.HgramPrivacyFilterModeCollapse),

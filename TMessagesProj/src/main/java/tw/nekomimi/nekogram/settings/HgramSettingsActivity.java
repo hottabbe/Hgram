@@ -849,7 +849,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             return false;
         }
         HgramHaptics.play(view, HgramHapticProfile.PLACE_LONG_PRESS);
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(title)
                 .setMessage(LocaleController.getString(hint))
                 .setPositiveButton(LocaleController.getString(R.string.OK), null)
@@ -879,7 +879,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     private void showSummarizerTriggerDialog() {
         if (getParentActivity() == null) return;
         final HgramSubmenuDialog.Builder builder =
-                new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+                new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                         .title(LocaleController.getString(R.string.HgramSummarizerTrigger));
         final HgramSubmenuDialog.SliderRow slider = builder.slider(
                 LocaleController.getString(R.string.HgramSummarizerTrigger), null,
@@ -894,8 +894,8 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     private void styleDialogInput(EditText input) {
-        input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider));
-        input.setHintTextColor(Theme.getColor(Theme.key_dialogTextGray, resourcesProvider));
+        input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, getResourceProvider()));
+        input.setHintTextColor(Theme.getColor(Theme.key_dialogTextGray, getResourceProvider()));
         input.setBackground(Theme.createEditTextDrawable(getParentActivity(), true));
         int pad = AndroidUtilities.dp(10);
         input.setPadding(pad, pad, pad, pad);
@@ -920,7 +920,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
         final TextView toggle = new TextView(getParentActivity());
         toggle.setText(LocaleController.getString(R.string.Show));
-        toggle.setTextColor(Theme.getColor(Theme.key_dialogTextBlue, resourcesProvider));
+        toggle.setTextColor(Theme.getColor(Theme.key_dialogTextBlue, getResourceProvider()));
         final int togglePad = AndroidUtilities.dp(8);
         toggle.setPadding(togglePad, togglePad, togglePad, togglePad);
         toggle.setOnClickListener(v -> {
@@ -942,7 +942,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         container.addView(toggle, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramSummarizerKey))
                 .setView(container)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
@@ -972,7 +972,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                         xyz.nextalone.nagram.hgram.HgramSummarizer.MAX_SYSTEM_PROMPT_CHARS)});
         input.setText(HgramConfig.getSummarizerSystemPrompt());
         styleDialogInput(input);
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramSummarizerPrompt))
                 .setView(input)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
@@ -1072,7 +1072,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             return;
         }
         final String place = HgramHapticProfile.PLACES[index];
-        showDialog(HgramTactileStudio.create(getParentActivity(), resourcesProvider, place,
+        showDialog(HgramTactileStudio.create(getParentActivity(), getResourceProvider(), place,
                 LocaleController.getString(hapticPlaceTitle(index)), () -> {
                     notifyHapticRows();
                     invalidateSearchTextCache();
@@ -1158,7 +1158,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             setStroke(AndroidUtilities.dp(1), 0x22808080);
         }});
         input.setText(HgramConfig.getCustomFeedKeywords());
-        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramFeedKeywords))
                 .setMessage(LocaleController.getString(R.string.HgramFeedKeywordsHint))
                 .setView(input)
@@ -1184,14 +1184,14 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull android.view.ViewGroup parent, int viewType) {
             if (viewType == TYPE_DOWNLOAD_THREADS) {
-                return new RecyclerListView.Holder(new HgramDownloadThreadsCell(parent.getContext(), resourcesProvider, false));
+                return new RecyclerListView.Holder(new HgramDownloadThreadsCell(parent.getContext(), getResourceProvider(), false));
             }
             if (viewType == TYPE_UPLOAD_THREADS) {
-                return new RecyclerListView.Holder(new HgramDownloadThreadsCell(parent.getContext(), resourcesProvider, true));
+                return new RecyclerListView.Holder(new HgramDownloadThreadsCell(parent.getContext(), getResourceProvider(), true));
             }
             if (viewType == TYPE_HAPTIC_MASTER) {
                 final HgramHapticSettingsCells.Master[] master = new HgramHapticSettingsCells.Master[1];
-                master[0] = new HgramHapticSettingsCells.Master(parent.getContext(), resourcesProvider,
+                master[0] = new HgramHapticSettingsCells.Master(parent.getContext(), getResourceProvider(),
                         view -> toggleHapticMaster(master[0]),
                         view -> showSettingsRowHint(view, ROW_HAPTIC_TOGGLE),
                         preset -> selectHapticPreset(master[0], preset));
@@ -1199,7 +1199,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             }
             if (viewType == TYPE_HAPTIC_EVENT) {
                 return new RecyclerListView.Holder(
-                        new HgramHapticSettingsCells.Event(parent.getContext(), resourcesProvider));
+                        new HgramHapticSettingsCells.Event(parent.getContext(), getResourceProvider()));
             }
             RecyclerView.ViewHolder holder = super.onCreateViewHolder(parent, viewType);
             if (holder.itemView instanceof HeaderCell) {
@@ -1209,7 +1209,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 HeaderCell header = (HeaderCell) holder.itemView;
                 header.setTextSize(16);
                 header.setTextColor(Theme.multAlpha(
-                        Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), 0.55f));
+                        Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, getResourceProvider()), 0.55f));
                 header.setTopMargin(12);
                 header.setBottomMargin(2);
                 header.setHeight(42);
@@ -1394,7 +1394,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             presentFragment(new PasscodeActivity(PasscodeActivity.TYPE_SETUP_CODE, PasscodeHelper.HGRAM_DECOY_ACCOUNT));
             return;
         }
-        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                 .title(LocaleController.getString(R.string.HgramDecoyPasscode));
         builder.option(LocaleController.getString(R.string.HgramDecoyPasscodeChange), false,
                 () -> presentFragment(new PasscodeActivity(PasscodeActivity.TYPE_SETUP_CODE, PasscodeHelper.HGRAM_DECOY_ACCOUNT)));
@@ -1662,7 +1662,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         final boolean maskActive = HgramAntiPeek.isActive();
         final boolean temporary = HgramAntiPeek.isTemporaryRevealActive();
         final HgramSubmenuDialog.Builder builder =
-                new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+                new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                         .title(LocaleController.getString(R.string.HgramRoadmapAntiPeek));
         builder.option(LocaleController.getString(R.string.HgramAntiPeekGesture) + ": "
                 + antiPeekOnOff(gesture), gesture, () -> {
@@ -1786,7 +1786,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         final int currentMin = HgramConfig.getAntiPeekHoldMinMs();
         final int currentMax = HgramConfig.getAntiPeekHoldMaxMs();
         final HgramSubmenuDialog.Builder builder =
-                new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+                new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                         .title(LocaleController.getString(R.string.HgramAntiPeekHoldWindow));
         for (int i = 0; i < values.length; i++) {
             final int index = i;
@@ -1814,7 +1814,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         };
         final int current = HgramConfig.getAntiPeekSensitivity();
         final HgramSubmenuDialog.Builder builder =
-                new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+                new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                         .title(LocaleController.getString(R.string.HgramAntiPeekSensitivity));
         for (int i = 0; i < values.length; i++) {
             final int index = i;
@@ -1830,7 +1830,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private void showSttEngineDialog() {
         final String current = HgramConfig.getSttEngine();
-        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                 .title(LocaleController.getString(R.string.HgramSttEngine));
         builder.option(LocaleController.getString(R.string.HgramSttEngineVosk),
                 HgramConfig.STT_ENGINE_VOSK.equals(current), () -> {
@@ -1867,7 +1867,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private void showSherpaDeviceDialog() {
         final String current = HgramConfig.getSherpaProvider();
-        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                 .title(LocaleController.getString(R.string.HgramSherpaDevice))
                 .message(LocaleController.getString(R.string.HgramSherpaDeviceInfo));
         builder.option(LocaleController.getString(R.string.HgramSherpaDeviceCpu),
@@ -1960,7 +1960,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     private void showResetHgramSettingsDialog() {
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramResetSettingsTitle))
                 .setMessage(LocaleController.getString(R.string.HgramResetSettingsMessage))
                 .setPositiveButton(LocaleController.getString(R.string.HgramResetSettings), (dialog, which) -> {
@@ -1983,7 +1983,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramExifClearPrepared))
                 .setMessage(LocaleController.getString(R.string.HgramExifClearPreparedInfo))
                 .setPositiveButton(LocaleController.getString(R.string.Delete), (dialog, which) ->
@@ -2016,7 +2016,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private void showWeakNetworkDialog() {
         final int current = HgramConfig.getWeakNetworkMode();
-        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                 .title(LocaleController.getString(R.string.HgramWeakNetwork))
                 .message(LocaleController.getString(R.string.HgramWeakNetworkInfo));
         builder.option(LocaleController.getString(R.string.HgramWeakNetworkAuto),
@@ -2051,7 +2051,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private void showNotifMediaStyleDialog() {
         final int current = HgramConfig.getNotifMediaStyle();
-        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), resourcesProvider)
+        HgramSubmenuDialog.Builder builder = new HgramSubmenuDialog.Builder(getParentActivity(), getResourceProvider())
                 .title(LocaleController.getString(R.string.HgramNotifMediaStyle));
         builder.option(LocaleController.getString(R.string.HgramNotifMediaStyleAuto),
                 current == HgramConfig.NOTIF_MEDIA_STYLE_AUTO,
@@ -2076,7 +2076,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 voskLanguageName(HgramVoskModels.LANG_RU) + " (" + HgramVoskModels.sizeMb(HgramVoskModels.LANG_RU) + " MB): " + voskModelStatus(HgramVoskModels.LANG_RU),
                 voskLanguageName(HgramVoskModels.LANG_EN) + " (" + HgramVoskModels.sizeMb(HgramVoskModels.LANG_EN) + " MB): " + voskModelStatus(HgramVoskModels.LANG_EN)
         };
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramVoskModels))
                 .setItems(items, (dialog, which) -> toggleVoskModel(which == 0 ? HgramVoskModels.LANG_RU : HgramVoskModels.LANG_EN))
                 .show();
@@ -2085,7 +2085,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     private void toggleVoskModel(String lang) {
         if (HgramVoskModels.downloadProgress(lang) >= 0) return;
         if (HgramVoskModels.isInstalled(lang)) {
-            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+            new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                     .setTitle(voskLanguageName(lang))
                     .setMessage(LocaleController.getString(R.string.HgramModelDeleteConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramModelDelete), (dialog, which) -> {
@@ -2097,7 +2097,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(voskLanguageName(lang))
                 .setMessage(LocaleController.formatString(R.string.HgramModelDownloadConfirm, HgramVoskModels.sizeMb(lang)))
                 .setPositiveButton(LocaleController.getString(R.string.HgramModelDownload), (dialog, which) -> startVoskDownload(lang))
@@ -2116,7 +2116,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     private void toggleSherpaModel() {
         if (HgramSherpaRecognizer.downloadProgress() >= 0) return;
         if (HgramSherpaRecognizer.isInstalled()) {
-            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+            new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramSherpaModel))
                     .setMessage(LocaleController.getString(R.string.HgramModelDeleteConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramModelDelete), (dialog, which) -> {
@@ -2128,7 +2128,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramSherpaModel))
                 .setMessage(LocaleController.formatString(R.string.HgramModelDownloadConfirm, 300))
                 .setPositiveButton(LocaleController.getString(R.string.HgramModelDownload), (dialog, which) -> startSherpaDownload())
@@ -2145,7 +2145,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private void toggleGigaAmModel() {
         if (HgramGigaAmRecognizer.downloadProgress() >= 0) {
-            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+            new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramGigaAmModel))
                     .setMessage(LocaleController.getString(R.string.HgramGigaAmCancelConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramGigaAmCancelAction), (dialog, which) -> HgramGigaAmRecognizer.cancelDownload())
@@ -2154,7 +2154,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             return;
         }
         if (HgramGigaAmRecognizer.isInstalled()) {
-            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+            new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramGigaAmModel))
                     .setMessage(LocaleController.getString(R.string.HgramModelDeleteConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramModelDelete), (dialog, which) -> {
@@ -2166,7 +2166,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramGigaAmModel))
                 .setMessage(LocaleController.formatString(R.string.HgramGigaAmDownloadConfirm, (int) (HgramGigaAmRecognizer.TOTAL_SIZE_BYTES / (1024 * 1024))))
                 .setPositiveButton(LocaleController.getString(R.string.HgramModelDownload), (dialog, which) -> startGigaAmDownload())
@@ -2228,7 +2228,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         final boolean downloading = (activeJobId != 0 && HgramOcrModels.isJobActive(activeJobId))
                 || HgramOcrModels.progress() >= 0;
         if (downloading) {
-            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+            new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramOcrModelsTitle))
                     .setMessage(LocaleController.getString(R.string.HgramOcrCancelConfirm))
                     .setPositiveButton(LocaleController.getString(R.string.HgramOcrCancel),
@@ -2243,7 +2243,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             return;
         }
         if (HgramOcrModels.hasPartialFiles(context)) {
-            new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+            new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                     .setTitle(LocaleController.getString(R.string.HgramOcrModelsTitle))
                     .setMessage(LocaleController.formatString(R.string.HgramOcrNeedModelsText, ocrModelsSizeLabel()))
                     .setPositiveButton(LocaleController.getString(R.string.HgramOcrModelsDownload),
@@ -2254,7 +2254,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramOcrModelsTitle))
                 .setMessage(LocaleController.formatString(R.string.HgramOcrNeedModelsText, ocrModelsSizeLabel()))
                 .setPositiveButton(LocaleController.getString(R.string.HgramOcrModelsDownload), (dialog, which) -> startOcrModelsDownload())
@@ -2266,7 +2266,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         if (getParentActivity() == null) {
             return;
         }
-        new AlertDialog.Builder(getParentActivity(), resourcesProvider).asSettingsSheet()
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
                 .setTitle(LocaleController.getString(R.string.HgramOcrModelsTitle))
                 .setMessage(LocaleController.getString(partial
                         ? R.string.HgramOcrModelsDeletePartialConfirm : R.string.HgramModelDeleteConfirm))

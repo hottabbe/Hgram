@@ -484,7 +484,11 @@ public final class HgramChatFilterController {
         final String text = request.text;
         if (text != null && text.length() > 0 && text.length() <= MAX_TEXT_CHARS) {
             try {
-                filtered = AyuFilter.isFiltered(text, request.dialogId);
+                final Boolean match = AyuFilter.isFilteredOrUnknown(text, request.dialogId);
+                if (match == null) {
+                    return null;
+                }
+                filtered = match;
             } catch (RuntimeException ignored) {
                 // Invalid user regexes are skipped by AyuFilter's cache rebuild; fail open here.
                 filtered = false;

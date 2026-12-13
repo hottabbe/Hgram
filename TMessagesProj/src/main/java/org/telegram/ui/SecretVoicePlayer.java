@@ -293,6 +293,9 @@ public class SecretVoicePlayer extends Dialog {
             hintView.setTranslationX(AndroidUtilities.lerp(tx, dtx, openProgress));
             hintView.setTranslationY(AndroidUtilities.lerp(ty, dty, openProgress));
         }
+        if (textureView != null) {
+            containerView.invalidate();
+        }
     }
 
     private Theme.ResourcesProvider resourcesProvider;
@@ -360,6 +363,7 @@ public class SecretVoicePlayer extends Dialog {
                 private boolean setRect = false;
                 final RectF fromRect = new RectF();
                 final RectF toRect = new RectF();
+                final RectF lastRect = new RectF();
 
                 private RadialGradient radialGradient;
                 private Paint radialPaint;
@@ -382,6 +386,11 @@ public class SecretVoicePlayer extends Dialog {
                         }
 
                         AndroidUtilities.lerp(fromRect, toRect, openProgress, rect);
+                        if (!lastRect.equals(rect)) {
+                            // textureView is drawn by containerView before this cell, using rect
+                            lastRect.set(rect);
+                            containerView.invalidate();
+                        }
                         setImageCoords(rect.left, rect.top, rect.width(), rect.height());
                         getPhotoImage().setRoundRadius((int) rect.width());
 
@@ -595,6 +604,7 @@ public class SecretVoicePlayer extends Dialog {
                     AndroidUtilities.runOnUIThread(() -> {
                         renderedFirstFrame = true;
                         myCell.invalidate();
+                        containerView.invalidate();
                     });
                 }
             });
