@@ -149,6 +149,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     private int reqForumId = 0;
     private String sponsoredQuery;
     private int sponsoredReqId;
+    private int sponsoredRequestGeneration;
     private int lastForumReqId;
     public DialogsSearchAdapterDelegate delegate;
     private int needMessagesSearch;
@@ -1231,8 +1232,8 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         }
         filterRecent(query);
         if (!TextUtils.equals(sponsoredQuery, query)) {
-            sponsoredQuery = query;
             sponsoredPeers.clear();
+            sponsoredRequestGeneration++;
             if (sponsoredReqId != 0) {
                 ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
                 sponsoredReqId = 0;
@@ -1240,23 +1241,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             if (HgramAdsFilter.isHideSponsoredEnabled() || query == null || query.length() < 4 || UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
                 sponsoredQuery = null;
             } else {
-                final TLRPC.TL_contacts_getSponsoredPeers req = new TLRPC.TL_contacts_getSponsoredPeers();
-                req.q = sponsoredQuery = query;
-                sponsoredReqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                    sponsoredReqId = 0;
-                    if (res instanceof TLRPC.TL_contacts_sponsoredPeersEmpty) {
-                        if (!sponsoredPeers.isEmpty()) {
-                            sponsoredPeers.clear();
-                            notifyDataSetChanged();
-                        }
-                    } else if (res instanceof TLRPC.TL_contacts_sponsoredPeers) {
-                        final TLRPC.TL_contacts_sponsoredPeers r = (TLRPC.TL_contacts_sponsoredPeers) res;
-                        MessagesController.getInstance(currentAccount).putUsers(r.users, true);
-                        MessagesController.getInstance(currentAccount).putChats(r.chats, true);
-                        sponsoredPeers.addAll(r.peers);
-                        notifyDataSetChanged();
-                    }
-                }));
+                loadSponsoredPeers(query);
             }
         }
         if (TextUtils.isEmpty(query)) {
@@ -2627,7 +2612,79 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         return count;
     }
 
+    /**
+     * [HGRAM-ADS] Asks for the search's sponsored peers, unless the central switch hides them.
+     * The answer is accepted only for the query that asked for it and only while the switch is off,
+     * so a canceled request or an answer that arrives after the setting changed cannot insert a row.
+     */
+    private void loadSponsoredPeers(final String query) {
+        if (HgramAdsFilter.isHideSponsoredEnabled() || query == null || query.length() < 4
+                || UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
+            sponsoredQuery = null;
+            return;
+        }
+        sponsoredQuery = query;
+        final String requestedQuery = query;
+        final int requestGeneration = ++sponsoredRequestGeneration;
+        final TLRPC.TL_contacts_getSponsoredPeers req = new TLRPC.TL_contacts_getSponsoredPeers();
+        req.q = requestedQuery;
+        sponsoredReqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+            // A newer query or a switch change invalidated this answer; leave the current request id alone.
+            if (requestGeneration != sponsoredRequestGeneration) {
+                return;
+            }
+            sponsoredReqId = 0;
+            if (!TextUtils.equals(sponsoredQuery, requestedQuery)) {
+                return;
+            }
+            if (HgramAdsFilter.isHideSponsoredEnabled()) {
+                dropSponsoredPeersForHidden();
+                return;
+            }
+            if (res instanceof TLRPC.TL_contacts_sponsoredPeersEmpty) {
+                if (!sponsoredPeers.isEmpty()) {
+                    sponsoredPeers.clear();
+                    notifyDataSetChanged();
+                }
+            } else if (res instanceof TLRPC.TL_contacts_sponsoredPeers) {
+                final TLRPC.TL_contacts_sponsoredPeers r = (TLRPC.TL_contacts_sponsoredPeers) res;
+                MessagesController.getInstance(currentAccount).putUsers(r.users, true);
+                MessagesController.getInstance(currentAccount).putChats(r.chats, true);
+                sponsoredPeers.addAll(r.peers);
+                notifyDataSetChanged();
+            }
+        }));
+    }
+
+    /**
+     * [HGRAM-ADS] Called when the global hide-sponsored switch may have changed. With the switch on
+     * the search's ads leave at once; the request in flight is canceled and its answer ignored. With
+     * the switch off the next search asks again.
+     */
+    public void onSponsoredAdsSettingChanged() {
+        if (HgramAdsFilter.isHideSponsoredEnabled()) {
+            dropSponsoredPeersForHidden();
+        }
+    }
+
+    private void dropSponsoredPeersForHidden() {
+        sponsoredQuery = null;
+        sponsoredRequestGeneration++;
+        if (sponsoredReqId != 0) {
+            ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
+            sponsoredReqId = 0;
+        }
+        if (!sponsoredPeers.isEmpty()) {
+            sponsoredPeers.clear();
+            notifyDataSetChanged();
+        }
+    }
+
     public void removeAd(TLRPC.TL_sponsoredPeer peer) {
+        if (HgramAdsFilter.isHideSponsoredEnabled()) {
+            dropSponsoredPeersForHidden();
+            return;
+        }
         if (sponsoredPeers.isEmpty()) return;
         int index = sponsoredPeers.indexOf(peer);
         if (index < 0) return;
@@ -2646,6 +2703,10 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public void removeAllAds() {
+        if (HgramAdsFilter.isHideSponsoredEnabled()) {
+            dropSponsoredPeersForHidden();
+            return;
+        }
         if (sponsoredPeers.isEmpty()) return;
 
         int globalSearchPosition = globalSearchPosition();
@@ -2663,7 +2724,8 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public void seenSponsoredPeer(TLRPC.TL_sponsoredPeer sponsoredPeer) {
-        if (sponsoredPeer == null) return;
+        if (sponsoredPeer == null || HgramAdsFilter.isHideSponsoredEnabled()
+                || !sponsoredPeers.contains(sponsoredPeer)) return;
         boolean sent = false;
         for (byte[] r : seenSponsoredPeers) {
             if (Arrays.equals(r, sponsoredPeer.random_id)) {
@@ -2680,7 +2742,8 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public void clickedSponsoredPeer(TLRPC.TL_sponsoredPeer sponsoredPeer) {
-        if (sponsoredPeer == null) return;
+        if (sponsoredPeer == null || HgramAdsFilter.isHideSponsoredEnabled()
+                || !sponsoredPeers.contains(sponsoredPeer)) return;
         TLRPC.TL_messages_clickSponsoredMessage req = new TLRPC.TL_messages_clickSponsoredMessage();
         req.random_id = sponsoredPeer.random_id;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);

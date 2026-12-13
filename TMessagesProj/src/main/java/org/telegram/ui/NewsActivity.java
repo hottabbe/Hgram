@@ -265,6 +265,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         getNotificationCenter().addWeakObserver(this, NotificationCenter.newsFeedRead);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.dialogsNeedReload);
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.dialogsNeedReload);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.hgramSponsoredAdsChanged);
         hgramHiddenSnapshot = HgramSecretSpace.hiddenList(currentAccount);
         hgramSecretSpaceActiveSnapshot = HgramSecretSpace.isActive();
         loadArchiveForSources();
@@ -278,7 +279,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     @Override public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.channelNewsUpdated) {
+        if (id == NotificationCenter.hgramSponsoredAdsChanged) {
+            onSponsoredAdsChanged();
+        } else if (id == NotificationCenter.channelNewsUpdated) {
             loadFeed(1, true);
         } else if (id == NotificationCenter.newsSettingsUpdated) {
             // [NEWS-SETTINGS] the server's settings differ from the device's (another session, or the first load)
@@ -603,7 +606,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         FeedList list = new FeedList(context, page, (items, adapter) -> {
             if (page == SEARCH && TextUtils.isEmpty(searchQuery)) return;
             NewsAds.Queue adQueue = adQueue(page);
-            int adDesign = adQueue == null ? NewsAds.DESIGN_OFF : NewsAds.getDesign();
+            int adDesign = adQueue == null || NewsAds.isHidden() ? NewsAds.DESIGN_OFF : NewsAds.getDesign();
             HashMap<String, NewsAds.Ad> adsAfter = new HashMap<>();
             if (adQueue != null) for (NewsAds.Ad ad : adQueue.placed) if (!ad.hidden && ad.afterKey != null) adsAfter.put(ad.afterKey, ad);
             FeedAdCell.Style adStyle = new FeedAdCell.Style();
@@ -2166,6 +2169,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         getNotificationCenter().removeObserver(this, NotificationCenter.newsFeedRead);
         getNotificationCenter().removeObserver(this, NotificationCenter.dialogsNeedReload);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.dialogsNeedReload);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.hgramSponsoredAdsChanged);
         Bulletin.removeDelegate(this);
         super.onFragmentDestroy();
         for (FeedState state : feeds) {
@@ -2429,7 +2433,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     private void updateAds() {
         for (int page = 0; page < 2; page++) {
-            if (feeds[page].list != null) feeds[page].list.adapter.update(true);
+            UniversalRecyclerView list = feeds[page].list;
+            // The switch can arrive before createView has built the lists.
+            if (list != null && list.adapter != null) list.adapter.update(true);
         }
     }
 
@@ -2490,6 +2496,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void onAdClick(FeedAdCell cell, int part) {
+        // [HGRAM-ADS] A cell on its way out under the switch opens nothing, neither its menu nor its link.
+        if (NewsAds.isHidden()) return;
         if (part == FeedAdCell.PART_LABEL && NewsAds.hasLabelDots()) {
             // The dots promise the ad's menu (About These Ads is in it).
             showAdMenu(cell);
@@ -2512,12 +2520,23 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         return adQueues[page];
     }
 
+    private void onSponsoredAdsChanged() {
+        for (NewsAds.Queue queue : adQueues) {
+            if (queue != null) queue.clear();
+        }
+        updateAds();
+        if (NewsAds.isHidden() || destroyed) return;
+        for (int page = 0; page < adQueues.length; page++) {
+            if (feeds[page].loaded) requestAds(page);
+        }
+    }
+
     /** The tab's next ads, asked for alongside its posts (a no-op while some wait or the server had none this session). */
     private void requestAds(int page) {
         NewsAds.Queue queue = adQueue(page);
-        if (queue == null || destroyed || NewsAds.getDesign() == NewsAds.DESIGN_OFF) return;
+        if (queue == null || destroyed || NewsAds.isHidden() || NewsAds.getDesign() == NewsAds.DESIGN_OFF) return;
         queue.load(classGuid, () -> {
-            if (destroyed) return;
+            if (destroyed || NewsAds.isHidden()) return;
             FeedState state = feeds[page];
             if (state.list != null) state.list.post(() -> placeAds(page));
         });
@@ -2535,7 +2554,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         NewsAds.Queue queue = adQueue(page);
         FeedState state = feeds[page];
         if (queue == null || destroyed || state.list == null || !state.loaded || state.loading && state.refreshing || state.error) return;
-        if (NewsAds.getDesign() == NewsAds.DESIGN_OFF || isMorphRunning()) return;
+        if (NewsAds.isHidden() || NewsAds.getDesign() == NewsAds.DESIGN_OFF || isMorphRunning()) return;
         UniversalRecyclerView list = state.list;
         int screen = list.getHeight();
         if (screen <= 0) return;
@@ -2602,7 +2621,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private void markAdsViewed(int page) {
         NewsAds.Queue queue = adQueue(page);
         UniversalRecyclerView list = feeds[page].list;
-        if (queue == null || list == null) return;
+        if (queue == null || list == null || NewsAds.isHidden()) return;
         int top = list.getPaddingTop(), bottom = list.getHeight() - list.getPaddingBottom();
         for (int i = 0; i < list.getChildCount(); i++) {
             View child = list.getChildAt(i);
@@ -2619,7 +2638,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     /** The ad's link, as a channel's ad opens it. */
     private void openAd(NewsAds.Ad ad) {
-        if (ad == null || TextUtils.isEmpty(ad.url) || getParentActivity() == null) return;
+        if (NewsAds.isHidden() || ad == null || TextUtils.isEmpty(ad.url) || getParentActivity() == null) return;
         NewsAds.Queue queue = queueOf(ad);
         if (queue != null) queue.markClicked(ad, false);
         Browser.openUrl(getParentActivity(), Uri.parse(ad.url), true, false, false, null, null, false, getMessagesController().config.sponsoredLinksInappAllow.get(), false);
@@ -2633,7 +2652,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void reportAd(NewsAds.Ad ad) {
-        if (ad == null || getContext() == null) return;
+        if (ad == null || getContext() == null || NewsAds.isHidden()) return;
         ReportBottomSheet.openSponsored(currentAccount, getContext(), 0, ad.message, BulletinFactory.of(this), resourceProvider,
             () -> showDialog(new PremiumFeatureBottomSheet(this, PremiumPreviewFragment.PREMIUM_FEATURE_ADS, true)),
             () -> hideAd(ad));
@@ -2646,7 +2665,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     /** The menu over the ad where it stands, as it is (compact or expanded), whether long-pressed or opened by its label. */
     private void showAdMenu(FeedAdCell cell) {
         NewsAds.Ad ad = cell.getAd();
-        if (ad == null || fragmentView == null) return;
+        if (ad == null || fragmentView == null || NewsAds.isHidden()) return;
         ItemOptions options = ItemOptions.makeOptions(this, cell, true);
 
         ItemOptions info = submenu(options, null);

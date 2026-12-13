@@ -15,6 +15,10 @@ public class HgramSettingsSearchTest {
                 "хранилище", ""));
         assertTrue(HgramSettingsSearch.matches(HgramSettingsSearch.ROW_PRIVACY_HISTORY,
                 "history", ""));
+        assertTrue(HgramSettingsSearch.matches(HgramSettingsSearch.ROW_PRIVACY_HISTORY,
+                "реклама", ""));
+        assertTrue(HgramSettingsSearch.matches(HgramSettingsSearch.ROW_PRIVACY_HISTORY,
+                "telegram ads", ""));
     }
 
     @Test

@@ -40,6 +40,7 @@ import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
@@ -77,12 +78,12 @@ import java.util.Objects;
 
 import xyz.nextalone.nagram.hgram.HgramAdsFilter;
 
-public class VideoAds {
+public class VideoAds implements NotificationCenter.NotificationCenterDelegate {
 
     private final int currentAccount;
     private final long dialogId;
     private final int msg_id;
-    private BulletinFactory bulletinFactory;
+    private final BulletinFactory bulletinFactory;
 
     private int start_delay, between_delay;
     private final ArrayList<TLRPC.TL_sponsoredMessage> ads = new ArrayList<>();
@@ -156,8 +157,9 @@ public static VideoAds make(
         this.dialogId = dialogId;
         this.msg_id = msg_id;
         this.cache = cache;
-        this.lastTime = System.currentTimeMillis();
-        init(bulletinFactory);
+        this.bulletinFactory = bulletinFactory;
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.hgramSponsoredAdsChanged);
+        init();
     }
 
     public boolean videoWasPlaying;
@@ -178,12 +180,14 @@ public static VideoAds make(
         return currentMenu != null && currentMenu.isShown() || premiumSheet != null && premiumSheet.isShown();
     }
 
-    private void init(BulletinFactory bulletinFactory) {
-        if (HgramAdsFilter.isHideSponsoredEnabled()) {
+    private void init() {
+        if (HgramAdsFilter.isHideSponsoredEnabled() || loaded || loading) {
             return;
         }
-        this.bulletinFactory = bulletinFactory;
         this.lastTime = System.currentTimeMillis();
+        if (waitingPaused) {
+            waitingTimeSince = lastTime;
+        }
         this.first = true;
         if (cache.loaded) {
             start_delay = cache.startDelay;
@@ -197,6 +201,7 @@ public static VideoAds make(
     }
 
     private int requestId;
+    private int loadGeneration;
     private boolean loading, loaded;
     private void load() {
         if (HgramAdsFilter.isHideSponsoredEnabled() || loading || loaded) return;
@@ -206,13 +211,16 @@ public static VideoAds make(
         }
 
         loading = true;
+        final int generation = ++loadGeneration;
 
         TLRPC.TL_messages_getSponsoredMessages req = new TLRPC.TL_messages_getSponsoredMessages();
         req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
         req.flags |= 1;
         req.msg_id = msg_id;
         requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-            if (!loading) return;
+            if (!loading || generation != loadGeneration) return;
+            loading = false;
+            if (HgramAdsFilter.isHideSponsoredEnabled()) return;
 
             if (res instanceof TLRPC.TL_messages_sponsoredMessages) {
                 final TLRPC.TL_messages_sponsoredMessages r = (TLRPC.TL_messages_sponsoredMessages) res;
@@ -231,15 +239,13 @@ public static VideoAds make(
             cache.loadTime = System.currentTimeMillis();
             cache.loaded = true;
             loaded = true;
-            loading = false;
-
             schedule();
         }));
     }
 
     private void schedule() {
         AndroidUtilities.cancelRunOnUIThread(showRunnable);
-        if (!loaded || ads.isEmpty()) return;
+        if (HgramAdsFilter.isHideSponsoredEnabled() || !loaded || ads.isEmpty()) return;
         final int delay = first ? start_delay : between_delay;
         final long timePassed = System.currentTimeMillis() - lastTime;
         AndroidUtilities.runOnUIThread(showRunnable, Math.max(0, delay * 1000L - timePassed));
@@ -270,7 +276,7 @@ public static VideoAds make(
     private float currentMenuTranslationY;
 
     private void show() {
-        if (ads.isEmpty()) return;
+        if (HgramAdsFilter.isHideSponsoredEnabled() || ads.isEmpty()) return;
         final TLRPC.TL_sponsoredMessage ad = ads.get(0);
         final long showTime = System.currentTimeMillis() - currentBulletinPassedTime;
         bulletinShowTime = showTime;
@@ -576,6 +582,7 @@ public static VideoAds make(
     }
 
     public void stop() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.hgramSponsoredAdsChanged);
         if (bulletin != null) {
             currentBulletinPassedTime = System.currentTimeMillis() - bulletinShowTime;
             if (!ads.isEmpty()) {
@@ -596,13 +603,43 @@ public static VideoAds make(
             currentMenu = null;
         }
         bulletin = null;
-        if (loading) {
-            ConnectionsManager.getInstance(currentAccount).cancelRequest(requestId, true);
-            requestId = 0;
-            loading = false;
-        }
+        cancelLoad();
         AndroidUtilities.cancelRunOnUIThread(showRunnable);
         setWaitingPaused(true);
+    }
+
+    private void cancelLoad() {
+        if (!loading) return;
+        loading = false;
+        ConnectionsManager.getInstance(currentAccount).cancelRequest(requestId, true);
+        requestId = 0;
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id != NotificationCenter.hgramSponsoredAdsChanged) return;
+        if (!HgramAdsFilter.isHideSponsoredEnabled()) {
+            init();
+            return;
+        }
+        cancelLoad();
+        AndroidUtilities.cancelRunOnUIThread(showRunnable);
+        ads.clear();
+        cache.ads.clear();
+        cache.loaded = false;
+        loaded = false;
+        currentBulletinPassedTime = 0;
+        if (bulletin != null) {
+            Bulletin shown = bulletin;
+            bulletin = null;
+            shown.hide(false, 0);
+        }
+        if (currentMenu != null) {
+            currentMenu.dismiss();
+        }
+        if (premiumSheet != null) {
+            premiumSheet.dismiss();
+        }
     }
 
     public static class AdOptionsDrawable extends Drawable {
@@ -876,7 +913,7 @@ public static VideoAds make(
     }
 
     public void logSponsoredShown(TLRPC.TL_sponsoredMessage ad) {
-        if (ad == null) return;
+        if (ad == null || HgramAdsFilter.isHideSponsoredEnabled()) return;
         final TLRPC.TL_messages_viewSponsoredMessage req = new TLRPC.TL_messages_viewSponsoredMessage();
         req.random_id = ad.random_id;
         if (!BuildVars.DEBUG_PRIVATE_VERSION) {
@@ -885,7 +922,7 @@ public static VideoAds make(
     }
 
     public void logSponsoredClicked(TLRPC.TL_sponsoredMessage ad) {
-        if (ad == null) return;
+        if (ad == null || HgramAdsFilter.isHideSponsoredEnabled()) return;
         final TLRPC.TL_messages_clickSponsoredMessage req = new TLRPC.TL_messages_clickSponsoredMessage();
         req.random_id = ad.random_id;
         req.media = false;

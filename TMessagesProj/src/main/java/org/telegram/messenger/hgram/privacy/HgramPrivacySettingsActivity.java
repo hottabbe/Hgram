@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -30,6 +31,7 @@ import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.Components.RecyclerListView;
 
+import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
 import tw.nekomimi.nekogram.settings.HgramSubmenuDialog;
 import xyz.nextalone.nagram.hgram.HgramHapticProfile;
@@ -39,11 +41,13 @@ import xyz.nextalone.nagram.hgram.HgramHaptics;
  * Settings screen for the isolated Hgram history archive and TTL retention.
  *
  * <p>Options that already have an original Nagram/Hgram control (ghost mode, Force copy,
- * screenshots, sponsored messages and regex filters) are intentionally not repeated here. The
- * only filter-related option is the new chat presentation mode; rules are still edited in the
+ * screenshots and regex filters) are intentionally not repeated here. The sponsored-message
+ * switch is the exception: it is shown in the Content section but still reads and writes the
+ * single {@link NekoConfig#hideSponsoredMessage} value used by the rest of the app. The only
+ * filter-related option is the new chat presentation mode; rules are still edited in the
  * original NekoX regex-filter screen.</p>
  *
- * <p>All switches are persisted through {@link HgramPrivacyConfig}. Storage statistics and
+ * <p>Most switches are persisted through {@link HgramPrivacyConfig}. Storage statistics and
  * cleanup go through {@link HgramHistoryManager}, which runs its work on the per-account history
  * queue and delivers callbacks on the UI thread.</p>
  */
@@ -65,6 +69,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
 
     private int rowContentHeader;
     private int rowContentSaveTtl;
+    private int rowContentHideSponsored;
     private int rowContentFilterMode;
     private int rowContentInfo;
     private int rowContentShadow;
@@ -101,6 +106,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
 
         rowContentHeader = addRow();
         rowContentSaveTtl = addRow();
+        rowContentHideSponsored = addRow();
         rowContentFilterMode = addRow();
         rowContentInfo = addRow();
         rowContentShadow = addRow();
@@ -180,7 +186,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
     }
 
     private boolean isCheckRow(int row) {
-        return flagForRow(row) != null;
+        return row == rowContentHideSponsored || flagForRow(row) != null;
     }
 
     private boolean isHeaderRow(int row) {
@@ -218,6 +224,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
         if (row == rowHistorySaveMedia) return R.string.HgramPrivacySaveDeletedMedia;
         if (row == rowHistoryKeepAfterKick) return R.string.HgramPrivacyKeepAfterKick;
         if (row == rowContentSaveTtl) return R.string.HgramPrivacySaveTtl;
+        if (row == rowContentHideSponsored) return R.string.HgramPrivacyHideSponsoredAds;
         return 0;
     }
 
@@ -225,6 +232,7 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
         if (row == rowHistorySaveDeleted) return R.string.HgramPrivacySaveDeletedInfo;
         if (row == rowHistorySaveMedia) return R.string.HgramPrivacySaveMediaInfo;
         if (row == rowContentSaveTtl) return R.string.HgramPrivacySaveTtlInfo;
+        if (row == rowContentHideSponsored) return R.string.HgramPrivacyHideSponsoredAdsInfo;
         return 0;
     }
 
@@ -244,6 +252,19 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
         if (!isRowEnabled(position)) {
             Toast.makeText(getParentActivity(), LocaleController.getString(
                     R.string.HgramPrivacyMasterOff), Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (position == rowContentHideSponsored) {
+            HgramHaptics.play(view, HgramHapticProfile.PLACE_TOGGLES);
+            final boolean checked = NekoConfig.hideSponsoredMessage.toggleConfigBool();
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(checked);
+            } else {
+                notifyRow(position);
+            }
+            NotificationCenter.getGlobalInstance().postNotificationNameInternal(
+                    NotificationCenter.hgramSponsoredAdsChanged, true);
             return;
         }
 
@@ -313,13 +334,18 @@ public class HgramPrivacySettingsActivity extends BaseNekoSettingsActivity {
     }
 
     private void bindCheckCell(TextCheckCell cell, int row, boolean divider) {
-        final HgramPrivacyConfig.Flag flag = flagForRow(row);
-        if (flag == null) {
-            return;
+        final boolean checked;
+        if (row == rowContentHideSponsored) {
+            checked = NekoConfig.hideSponsoredMessage.Bool();
+        } else {
+            final HgramPrivacyConfig.Flag flag = flagForRow(row);
+            if (flag == null) {
+                return;
+            }
+            checked = HgramPrivacyConfig.get(flag);
         }
         final int titleRes = checkTitleResForRow(row);
         final int infoRes = checkInfoResForRow(row);
-        final boolean checked = HgramPrivacyConfig.get(flag);
         if (infoRes != 0) {
             cell.setTextAndValueAndCheck(LocaleController.getString(titleRes),
                     LocaleController.getString(infoRes), checked, true, divider);

@@ -20317,6 +20317,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public SponsoredMessagesInfo getSponsoredMessages(long dialogId) {
         if (HgramContentPolicy.hideSponsored()) {
+            sponsoredMessages.remove(dialogId);
             return null;
         }
         SponsoredMessagesInfo info = sponsoredMessages.get(dialogId);
@@ -20333,6 +20334,10 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_messages_getSponsoredMessages req = new TLRPC.TL_messages_getSponsoredMessages();
         req.peer = getInputPeer(dialogId);
         getConnectionsManager().sendRequest(req, (response, error) -> {
+            if (HgramContentPolicy.hideSponsored()) {
+                AndroidUtilities.runOnUIThread(() -> removeSponsoredMessagesInfo(dialogId, infoFinal));
+                return;
+            }
             ArrayList<MessageObject> result;
             Integer posts_between;
             if (response instanceof TLRPC.messages_SponsoredMessages) {
@@ -20403,7 +20408,10 @@ public class MessagesController extends BaseController implements NotificationCe
                 posts_between = null;
             }
             AndroidUtilities.runOnUIThread(() -> {
-                if (result == null) {
+                if (sponsoredMessages.get(dialogId) != infoFinal) {
+                    return;
+                }
+                if (result == null || HgramContentPolicy.hideSponsored()) {
                     sponsoredMessages.remove(dialogId);
                 } else {
                     infoFinal.loadTime = SystemClock.elapsedRealtime();
@@ -20415,6 +20423,17 @@ public class MessagesController extends BaseController implements NotificationCe
             });
         });
         return null;
+    }
+
+    private void removeSponsoredMessagesInfo(long dialogId, SponsoredMessagesInfo info) {
+        if (sponsoredMessages.get(dialogId) == info) {
+            sponsoredMessages.remove(dialogId);
+        }
+    }
+
+    /** Invalidates cached and in-flight ads when the user turns hiding on. */
+    public void clearSponsoredMessages() {
+        sponsoredMessages.clear();
     }
 
     public void clearSendAsPeers() {

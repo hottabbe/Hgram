@@ -136,7 +136,7 @@ final class HgramSettingsSearch {
             case ROW_ANTI_PEEK:
                 return "antipeek peek anti-peek скрыть подглядывание подгляд маска переворот приватность privacy hide";
             case ROW_PRIVACY_HISTORY:
-                return "приватность история удалённые сообщения deleted history edits правки метки labels ttl одноразовые хранилище storage очистка clear фильтр filter regex отфильтрованные свернуть скрыть collapse hide";
+                return "приватность история удалённые сообщения deleted history edits правки метки labels ttl одноразовые хранилище storage очистка clear фильтр filter regex отфильтрованные свернуть скрыть collapse hide реклама рекламу рекламные sponsored telegram ads advertisements объявления";
             case ROW_STT_ENGINE:
                 return "stt распознавание расшифровка vosk sherpa gigaam голос speech transcription engine движок";
             case ROW_VOSK_MODELS:

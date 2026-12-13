@@ -17,7 +17,7 @@ import org.telegram.tgnet.tl.TL_feed;
 
 import java.util.ArrayList;
 
-import tw.nekomimi.nekogram.NekoConfig;
+import xyz.nextalone.nagram.hgram.HgramAdsFilter;
 
 public class NewsAds {
 
@@ -41,6 +41,10 @@ public class NewsAds {
     private static final int DEFAULT_POSTS_BETWEEN = 10;
 
     private static long nextId = 1;
+
+    public static boolean isHidden() {
+        return HgramAdsFilter.isHideSponsoredEnabled();
+    }
 
     /** One sponsored post (a TL_sponsoredMessage) and where the feed put it. */
     public static class Ad {
@@ -101,6 +105,8 @@ public class NewsAds {
         public int firstAfterPosts = 1, postsBetween = DEFAULT_POSTS_BETWEEN;
         private boolean loading, exhausted, spacingSet;
         private int requestId = -1;
+        /** Bumped by {@link #clear()}: an answer for a dropped queue is ignored. */
+        private int generation;
 
         public Queue(int account, boolean forYou) {
             this.account = account;
@@ -117,15 +123,18 @@ public class NewsAds {
 
         /** Asks for more ads, unless some wait, a request runs or the server had none this session. */
         public void load(int classGuid, Runnable onLoaded) {
-            if (loading || exhausted || !pending.isEmpty()) return;
+            if (isHidden() || loading || exhausted || !pending.isEmpty()) return;
             loading = true;
+            final int answerFor = generation;
             TL_feed.TL_feed_getSponsoredMessages req = new TL_feed.TL_feed_getSponsoredMessages();
             req.for_you = forYou;
             ConnectionsManager connections = ConnectionsManager.getInstance(account);
             requestId = connections.sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, error) -> {
+                if (answerFor != generation) return;
                 requestId = -1;
                 loading = false;
-                if (!(res instanceof TLRPC.TL_messages_sponsoredMessages) || res.messages.isEmpty() || NekoConfig.hideSponsoredMessage.Bool()) {
+                if (isHidden()) return;
+                if (!(res instanceof TLRPC.TL_messages_sponsoredMessages) || res.messages.isEmpty()) {
                     // No ads (or an error): nothing more this session.
                     exhausted = true;
                     return;
@@ -157,8 +166,24 @@ public class NewsAds {
             placed.clear();
         }
 
+        /** Drops pending and placed ads and invalidates any in-flight response. */
+        public void clear() {
+            generation++;
+            if (requestId > 0) {
+                ConnectionsManager.getInstance(account).cancelRequest(requestId, false);
+                requestId = -1;
+            }
+            loading = false;
+            exhausted = false;
+            spacingSet = false;
+            firstAfterPosts = 1;
+            postsBetween = DEFAULT_POSTS_BETWEEN;
+            pending.clear();
+            placed.clear();
+        }
+
         public void markViewed(Ad ad) {
-            if (ad == null || ad.viewed) return;
+            if (ad == null || ad.viewed || ad.hidden || isHidden() || !placed.contains(ad)) return;
             ad.viewed = true;
             TLRPC.TL_messages_viewSponsoredMessage req = new TLRPC.TL_messages_viewSponsoredMessage();
             req.random_id = ad.message.random_id;
@@ -166,7 +191,7 @@ public class NewsAds {
         }
 
         public void markClicked(Ad ad, boolean media) {
-            if (ad == null) return;
+            if (ad == null || ad.hidden || isHidden() || !placed.contains(ad)) return;
             TLRPC.TL_messages_clickSponsoredMessage req = new TLRPC.TL_messages_clickSponsoredMessage();
             req.random_id = ad.message.random_id;
             req.media = media;

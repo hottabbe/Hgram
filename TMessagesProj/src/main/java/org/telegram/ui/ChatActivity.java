@@ -3275,7 +3275,9 @@ public class ChatActivity extends BaseFragment implements
             observersGroup.add(NotificationCenter.didReceiveNewMessages);
         }
         if (chatMode == 0) {
-            observersGroup.add(NotificationCenter.didLoadSponsoredMessages);
+            observersGroup
+                .add(NotificationCenter.didLoadSponsoredMessages)
+                .addGlobal(NotificationCenter.hgramSponsoredAdsChanged);
         }
         observersGroup
             .add(NotificationCenter.updatedChatRanks)
@@ -24763,6 +24765,8 @@ public class ChatActivity extends BaseFragment implements
             loadSendAsPeers(true);
         } else if (id == NotificationCenter.didLoadSponsoredMessages) {
             addSponsoredMessages(true);
+        } else if (id == NotificationCenter.hgramSponsoredAdsChanged) {
+            updateSponsoredAdsSetting();
         } else if (id == NotificationCenter.closeChats) {
             if (args != null && args.length > 0) {
                 long did = (Long) args[0];
@@ -27783,6 +27787,107 @@ public class ChatActivity extends BaseFragment implements
     private boolean sponsoredMessagesAdded;
     private Pattern sponsoredUrlPattern;
     private MessageObject botSponsoredMessage;
+
+    private void updateSponsoredAdsSetting() {
+        if (chatMode != 0) {
+            return;
+        }
+        if (xyz.nextalone.nagram.hgram.HgramAdsFilter.isHideSponsoredEnabled()) {
+            sponsoredMessagesAdded = true;
+            sponsoredMessagesPostsBetween = 0;
+            botSponsoredMessage = null;
+            if (botAdView != null) {
+                updateTopPanel(true);
+            }
+            if (notPushedSponsoredMessages != null) {
+                notPushedSponsoredMessages.clear();
+            }
+            getMessagesController().clearSponsoredMessages();
+            removeRenderedSponsoredMessages();
+        } else {
+            sponsoredMessagesAdded = false;
+            addSponsoredMessages(true);
+        }
+    }
+
+    private void removeRenderedSponsoredMessages() {
+        if (messages == null || messages.isEmpty()) {
+            return;
+        }
+        if (chatAdapter != null && chatAdapter.isFiltered) {
+            removeSponsoredMessagesFromMainStore();
+            return;
+        }
+        ArrayList<Integer> sponsoredIds = null;
+        for (int i = 0; i < messages.size(); i++) {
+            final MessageObject object = messages.get(i);
+            if (object != null && object.isSponsored()) {
+                if (sponsoredIds == null) {
+                    sponsoredIds = new ArrayList<>();
+                }
+                sponsoredIds.add(object.getId());
+            }
+        }
+        if (sponsoredIds == null) {
+            return;
+        }
+        final long channelId = ChatObject.isChannel(currentChat) ? -dialog_id : 0;
+        processDeletedMessages(sponsoredIds, channelId, false, false);
+    }
+
+    /**
+     * With the filtered adapter active processDeletedMessages() looks ads up in
+     * filteredMessagesDict, where sponsored messages are never present. Keep the visible filtered
+     * rows untouched and clear the ads from the main message store instead.
+     */
+    private void removeSponsoredMessagesFromMainStore() {
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            final MessageObject object = messages.get(i);
+            if (object == null || !object.isSponsored()) {
+                continue;
+            }
+            messages.remove(i);
+            messagesDict[0].remove(object.getId());
+            conversionMessages.remove(object.getId());
+            final ArrayList<MessageObject> dayArray = messagesByDays.get(object.dateKey);
+            if (dayArray != null) {
+                dayArray.remove(object);
+                if (dayArray.isEmpty()) {
+                    messagesByDays.remove(object.dateKey);
+                    messagesByDaysSorted.remove(object.dateKeyInt);
+                    if (i < messages.size()) {
+                        final MessageObject dateObject = messages.get(i);
+                        if (dateObject != null && dateObject.isDateObject
+                                && dateObject.dateKeyInt == object.dateKeyInt) {
+                            messages.remove(i);
+                        }
+                    }
+                }
+            }
+            final MessageObject filteredObject = filteredMessagesDict != null
+                    ? filteredMessagesDict.get(object.getId()) : null;
+            if (filteredObject != null) {
+                filteredMessagesDict.remove(object.getId());
+                final int filteredIndex = chatAdapter.filteredMessages.indexOf(filteredObject);
+                if (filteredIndex >= 0) {
+                    chatAdapter.filteredMessages.remove(filteredIndex);
+                    if (chatAdapter.messagesStartRow >= 0) {
+                        chatAdapter.notifyItemRemoved(chatAdapter.messagesStartRow + filteredIndex);
+                    }
+                }
+                if (filteredMessagesByDays != null) {
+                    final ArrayList<MessageObject> filteredDayArray =
+                            filteredMessagesByDays.get(filteredObject.dateKeyInt);
+                    if (filteredDayArray != null) {
+                        filteredDayArray.remove(filteredObject);
+                        if (filteredDayArray.isEmpty()) {
+                            filteredMessagesByDays.remove(filteredObject.dateKeyInt);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private void addSponsoredMessages(boolean animated) {
         if (sponsoredMessagesAdded || chatMode != 0 || !ChatObject.isChannel(currentChat) && !UserObject.isBot(currentUser) || !forwardEndReached[0] || getUserConfig().isPremium() && getMessagesController().isSponsoredDisabled() || isReport()) {

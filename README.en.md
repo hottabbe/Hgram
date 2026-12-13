@@ -27,7 +27,7 @@
 
 Hgram adds on-device voice transcription and photo OCR, compact albums, a local archive of deleted messages and edits, and separate controls for chats, feeds, networking, privacy, and haptics. These features are grouped under **Settings → N-Config → Hgram settings**.
 
-Repository state: **Hgram 1321**, based on **Telegram 13.4.6**.
+Repository state: **Hgram 1322**, based on **Telegram 13.4.6**.
 
 ## What Hgram adds to Nagram
 
@@ -39,6 +39,7 @@ Repository state: **Hgram 1321**, based on **Telegram 13.4.6**.
 | **Photos and files** | Long-press a photo in the viewer to recognize and select Russian or English text on-device; the OCR models are downloaded separately. When sending files, Hgram can remove metadata from JPEG, PNG, and WebP files and assign neutral filenames. For HEIC and video, only the filename changes; metadata is retained. |
 | **History and privacy** | A local archive of deleted messages and edit history for each account, copies of media and files from deleted messages, and saving of view-once photos, videos, and voice messages; clearing history older than 30 days. Anti-peek by flipping the phone, a decoy PIN for the hidden space after the main passcode, and a screenshot allowance for chats and channels. |
 | **Network and transfers** | Weak network mode prioritizes text. Set separate upload and download concurrency, and enable faster reconnection when changing networks. |
+| **Telegram ads** | Privacy and history settings can hide built-in ads in channels, bot chats, the News feed, search, and the video player. |
 | **Notifications and interface** | Choose a notification preview style, silently update repeated notifications from the same sender, limit heavy animations during scrolling, and use the display’s maximum refresh rate. |
 | **Haptics** | Gentle, Balanced, and Sharp presets, per-action pulse strength and shape, and Tactile Studio with an oscilloscope, a 2D pad, and a six-step beat. |
 

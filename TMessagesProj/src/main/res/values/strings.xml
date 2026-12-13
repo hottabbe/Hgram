@@ -12458,11 +12458,13 @@
     <string name="HgramPrivacyContentHeader">Content</string>
     <string name="HgramPrivacySaveTtl">Save self-destructing media</string>
     <string name="HgramPrivacySaveTtlInfo">Keep view-once photos, videos and voice messages locally.</string>
+    <string name="HgramPrivacyHideSponsoredAds">Hide Telegram ads</string>
+    <string name="HgramPrivacyHideSponsoredAdsInfo">Hide built-in Telegram ads in channels, bot chats, News, search and the video player.</string>
     <string name="HgramPrivacyFilterMode">Filtered messages</string>
     <string name="HgramPrivacyFilterModeInfo">Rules are configured in Neko settings → Experimental → Regex filters. Choose how matching messages are shown in chats.</string>
     <string name="HgramPrivacyFilterModeCollapse">Collapse</string>
     <string name="HgramPrivacyFilterModeHide">Hide</string>
-    <string name="HgramPrivacyContentInfo">These options affect only this client. Ghost mode, Force copy, screenshots and sponsored messages keep their original switches.</string>
+    <string name="HgramPrivacyContentInfo">These options affect only this client. Ghost mode, Force copy and screenshots keep their original switches.</string>
 
     <string name="HgramPrivacyStorageHeader">History storage</string>
     <string name="HgramPrivacyStorageSize">Storage used</string>

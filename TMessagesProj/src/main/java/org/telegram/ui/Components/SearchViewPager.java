@@ -72,6 +72,7 @@ import org.telegram.ui.FilteredSearchView;
 import org.telegram.ui.PremiumPreviewFragment;
 import org.telegram.ui.ReportBottomSheet;
 import org.telegram.ui.SearchAdsInfoBottomSheet;
+import xyz.nextalone.nagram.hgram.HgramAdsFilter;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -213,6 +214,10 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
             @Override
             protected void openSponsoredOptions(ProfileSearchCell cell, TLRPC.TL_sponsoredPeer sponsoredPeer) {
+                if (HgramAdsFilter.isHideSponsoredEnabled()) {
+                    removeAllAds();
+                    return;
+                }
                 AndroidUtilities.hideKeyboard(fragment.getParentActivity().getCurrentFocus());
                 final ItemOptions o = ItemOptions.makeOptions(fragment, cell, true);
                 if (!TextUtils.isEmpty(sponsoredPeer.sponsor_info) || !TextUtils.isEmpty(sponsoredPeer.additional_info)) {
@@ -1409,13 +1414,18 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             .add(NotificationCenter.dialogDeleted)
             .add(NotificationCenter.dialogsNeedReload)
             .add(NotificationCenter.reloadWebappsHints)
-            .add(NotificationCenter.storiesListUpdated);
+            .add(NotificationCenter.storiesListUpdated)
+            .addGlobal(NotificationCenter.hgramSponsoredAdsChanged);
         if (!globalDialogsObserverAttached) {
             NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.dialogsNeedReload);
             globalDialogsObserverAttached = true;
         }
 
         attached = true;
+        if (dialogsSearchAdapter != null) {
+            // Catch a switch change that happened while this view was detached.
+            dialogsSearchAdapter.onSponsoredAdsSettingChanged();
+        }
         filterHgramResults();
 
         if (channelsSearchAdapter != null) {
@@ -1443,7 +1453,11 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.channelRecommendationsLoaded) {
+        if (id == NotificationCenter.hgramSponsoredAdsChanged) {
+            if (dialogsSearchAdapter != null) {
+                dialogsSearchAdapter.onSponsoredAdsSettingChanged();
+            }
+        } else if (id == NotificationCenter.channelRecommendationsLoaded) {
             channelsEmptyView.showProgress(MessagesController.getInstance(currentAccount).getChannelRecommendations(0) != null, true);
             channelsSearchAdapter.updateMyChannels();
             channelsSearchAdapter.update(true);

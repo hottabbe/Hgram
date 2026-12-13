@@ -32,7 +32,7 @@ public final class HgramContentPolicy {
     }
 
     public static boolean hideSponsored() {
-        // Original Neko experimental switch remains the only source of truth.
+        // Keep the original Neko preference so existing choices survive the move to Hgram settings.
         return NekoConfig.hideSponsoredMessage.Bool();
     }
 

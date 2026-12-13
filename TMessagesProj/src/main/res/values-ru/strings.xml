@@ -627,11 +627,13 @@
     <string name="HgramPrivacyContentHeader">Контент</string>
     <string name="HgramPrivacySaveTtl">Сохранять одноразовые медиа</string>
     <string name="HgramPrivacySaveTtlInfo">Сохранять фото, видео и голосовые с просмотром один раз.</string>
+    <string name="HgramPrivacyHideSponsoredAds">Скрывать рекламу Telegram</string>
+    <string name="HgramPrivacyHideSponsoredAdsInfo">Скрывать встроенную рекламу в каналах, чатах с ботами, ленте «Новости», поиске и видеоплеере.</string>
     <string name="HgramPrivacyFilterMode">Отфильтрованные сообщения</string>
     <string name="HgramPrivacyFilterModeInfo">Правила задаются в настройках Neko → Experimental → Regex-фильтры. Здесь выбирается, как показывать подходящие сообщения в чатах.</string>
     <string name="HgramPrivacyFilterModeCollapse">Сворачивать</string>
     <string name="HgramPrivacyFilterModeHide">Скрывать</string>
-    <string name="HgramPrivacyContentInfo">Эти параметры действуют только в этом клиенте. Призрак, Force copy, скриншоты и реклама остаются на своих исходных переключателях.</string>
+    <string name="HgramPrivacyContentInfo">Эти параметры действуют только в этом клиенте. Призрак, Force copy и скриншоты остаются на своих исходных переключателях.</string>
 
     <string name="HgramPrivacyStorageHeader">Хранилище истории</string>
     <string name="HgramPrivacyStorageSize">Занято</string>
