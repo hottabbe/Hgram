@@ -129,6 +129,8 @@ final class FloatingHost {
     /** Round window dragged past a side, flying away. */
     private boolean isSlidingOut;
     private boolean isHidden;
+    /** Anti-peek: the window is covered in the same frame and no animation may uncover it. */
+    private boolean privacyMasked;
     private AnimatorSet hideAnimator;
 
     private boolean canLongClick;
@@ -266,6 +268,11 @@ final class FloatingHost {
     /* Show / hide */
 
     @Nullable PipTextureView show(@Nullable Bitmap placeholder, boolean animateAppear) {
+        return show(placeholder, animateAppear, false, false);
+    }
+
+    @Nullable PipTextureView show(@Nullable Bitmap placeholder, boolean animateAppear, boolean hidden, boolean privacyMasked) {
+        this.privacyMasked = privacyMasked;
         final RectF rect = new RectF();
         if (isRound) {
             getRoundTargetRect(rect);
@@ -304,20 +311,31 @@ final class FloatingHost {
             renderTarget.setFirstFrameCallback(() -> AndroidUtilities.runOnUIThread(this::hidePlaceholder));
         }
 
+        if (hidden || privacyMasked) {
+            // Born under the anti-peek mask or hidden by the owner: the first frame the window
+            // can draw is already invisible.
+            isHidden = hidden;
+            contentView.setAlpha(0f);
+            if (hidden) {
+                contentView.setScaleX(0.8f);
+                contentView.setScaleY(0.8f);
+            }
+        }
+
         addWindow();
-        if (animateAppear) {
+        if (!hidden && !privacyMasked && animateAppear) {
             contentView.setAlpha(0f);
             contentView.setScaleX(0.1f);
             contentView.setScaleY(0.1f);
-            final AnimatorSet set = new AnimatorSet();
-            set.setDuration(250);
-            set.setInterpolator(CubicBezierInterpolator.DEFAULT);
-            set.playTogether(
-                ObjectAnimator.ofFloat(contentView, View.ALPHA, 1f),
-                ObjectAnimator.ofFloat(contentView, View.SCALE_X, 1f),
-                ObjectAnimator.ofFloat(contentView, View.SCALE_Y, 1f)
-            );
-            set.start();
+            // ViewPropertyAnimator: setPrivacyMasked(true) cancels it, so a frame cannot be
+            // revealed by an appearance animation left running under the mask.
+            contentView.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(250)
+                .setInterpolator(CubicBezierInterpolator.DEFAULT)
+                .start();
         }
         invalidateState();
         return renderTarget;
@@ -439,7 +457,7 @@ final class FloatingHost {
             pipXSpring.cancel();
             pipYSpring.cancel();
         }
-        if (!animated || !isWindowAdded) {
+        if (!animated || !isWindowAdded || privacyMasked) {
             finishDismiss(onContentRelease);
             return;
         }
@@ -638,6 +656,39 @@ final class FloatingHost {
         if (hideAnimator != null) {
             hideAnimator.cancel();
         }
+        if (privacyMasked) {
+            // Owner hide/show stays recorded; anti-peek keeps the window covered until it ends.
+            contentView.animate().cancel();
+            contentView.setAlpha(0f);
+            return;
+        }
+        animateContentVisibility(hidden);
+    }
+
+    /** Anti-peek render mask: synchronous, independent of appearance, drag and dismiss animations. */
+    void setPrivacyMasked(boolean masked) {
+        if (privacyMasked == masked) {
+            return;
+        }
+        privacyMasked = masked;
+        if (contentView == null) {
+            return;
+        }
+        if (hideAnimator != null) {
+            hideAnimator.cancel();
+        }
+        contentView.animate().cancel();
+        if (masked) {
+            cancelGestures();
+            contentView.setAlpha(0f);
+        } else if (isHidden || isDismissing || isSlidingOut) {
+            contentView.setAlpha(0f);
+        } else {
+            animateContentVisibility(false);
+        }
+    }
+
+    private void animateContentVisibility(boolean hidden) {
         hideAnimator = new AnimatorSet();
         hideAnimator.setDuration(150);
         hideAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
@@ -657,6 +708,10 @@ final class FloatingHost {
     }
 
     private void updateRoundDragAlpha() {
+        if (privacyMasked) {
+            contentView.setAlpha(0f);
+            return;
+        }
         contentView.setAlpha(1f - MathUtils.clamp(getSideOverflow() / (pipWidth / 2f), 0f, 1f) * 0.5f);
     }
 
@@ -1079,7 +1134,7 @@ final class FloatingHost {
         contentFrameLayout = new FrameLayout(context) {
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
-                if (isDismissing || isSlidingOut || isHidden) {
+                if (isDismissing || isSlidingOut || isHidden || privacyMasked) {
                     return false;
                 }
                 final int action = ev.getActionMasked();
@@ -1139,7 +1194,9 @@ final class FloatingHost {
                             return true;
                         }
                         if (contentView.getAlpha() != 1f) {
-                            contentView.animate().alpha(1f).setDuration(150).start();
+                            if (!privacyMasked) {
+                                contentView.animate().alpha(1f).setDuration(150).start();
+                            }
                         }
                     }
 
@@ -1253,6 +1310,15 @@ final class FloatingHost {
     private final class WindowRootView extends ViewGroup {
         WindowRootView(Context context) {
             super(context);
+        }
+
+        /**
+         * Anti-peek owns the window while it masks: appearance, drag and dismiss animations keep
+         * writing alpha, but none of them may expose a frame. The TextureView stays attached.
+         */
+        @Override
+        public void setAlpha(float alpha) {
+            super.setAlpha(privacyMasked ? 0f : alpha);
         }
 
         private int inset() {

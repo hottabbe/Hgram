@@ -72,12 +72,21 @@ public final class PipSession {
      * Returns null for content with its own {@link PipContent#getFloatingView()}.
      */
     public @Nullable PipTextureView startFloating(@NonNull Activity activity, @Nullable Bitmap placeholder, boolean animateAppear) {
+        return startFloating(activity, placeholder, animateAppear, false, false);
+    }
+
+    /**
+     * Same, optionally born hidden for its owner or under the anti-peek mask: the window never
+     * draws a frame before those states are cleared. The privacy mask is independent of the
+     * owner's hide/show and cannot be uncovered by appearance, drag or dismiss animations.
+     */
+    public @Nullable PipTextureView startFloating(@NonNull Activity activity, @Nullable Bitmap placeholder, boolean animateAppear, boolean hidden, boolean privacyMasked) {
         if (state != STATE_PRIMARY) {
             throw new IllegalStateException("startFloating in state " + state);
         }
         coordinator.dismissOtherFloating(this);
         floating = new FloatingHost(this, activity);
-        final PipTextureView target = floating.show(placeholder, animateAppear);
+        final PipTextureView target = floating.show(placeholder, animateAppear, hidden, privacyMasked);
         state = STATE_FLOATING;
         coordinator.invalidateSystem();
         return target;
@@ -192,6 +201,13 @@ public final class PipSession {
     public void setFloatingHidden(boolean hidden) {
         if (floating != null) {
             floating.setHidden(hidden);
+        }
+    }
+
+    /** Anti-peek render mask: independent of the owner's hide/show state and animations. */
+    public void setFloatingPrivacyMasked(boolean masked) {
+        if (floating != null) {
+            floating.setPrivacyMasked(masked);
         }
     }
 

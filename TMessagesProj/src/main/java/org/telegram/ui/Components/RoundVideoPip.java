@@ -12,10 +12,12 @@ import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.utils.pip.PipContent;
 import org.telegram.utils.pip.PipCoordinator;
 import org.telegram.utils.pip.PipSession;
 import org.telegram.utils.pip.PipTextureView;
+import xyz.nextalone.nagram.hgram.HgramAntiPeek;
 
 /**
  * The round video played by {@link MediaController} while its message is not on screen:
@@ -26,14 +28,30 @@ public final class RoundVideoPip implements PipContent {
 
     private final PipSession session;
     private @Nullable PipTextureView target;
+    /** Owner hide/show (round recorder); never overwritten by anti-peek. */
+    private boolean hiddenByOwner;
+    /** Anti-peek mask: the window draws nothing while set, independently of the owner state. */
+    private boolean antiPeekMasked;
+    private boolean observerRegistered;
+
+    private final NotificationCenter.NotificationCenterDelegate antiPeekObserver = (id, account, args) -> {
+        if (id == NotificationCenter.updateInterfaces) {
+            syncAntiPeekMasked();
+        }
+    };
 
     public RoundVideoPip() {
         session = PipCoordinator.getInstance().register(this);
+        // The mask is not part of the PiP window: the window itself has to hide its frames.
+        antiPeekMasked = HgramAntiPeek.isActive();
+        NotificationCenter.getGlobalInstance().addObserver(antiPeekObserver, NotificationCenter.updateInterfaces);
+        observerRegistered = true;
     }
 
     /** Shows the window; {@code placeholder} stays until the player draws into the target. */
     public @Nullable PipTextureView show(@NonNull Activity activity, @Nullable Bitmap placeholder) {
-        target = session.startFloating(activity, placeholder, true);
+        final boolean hidden = hiddenByOwner || antiPeekMasked;
+        target = session.startFloating(activity, placeholder, !hidden, hiddenByOwner, antiPeekMasked);
         return target;
     }
 
@@ -52,7 +70,26 @@ public final class RoundVideoPip implements PipContent {
     }
 
     public void setHidden(boolean hidden) {
+        hiddenByOwner = hidden;
         session.setFloatingHidden(hidden);
+    }
+
+    private void syncAntiPeekMasked() {
+        final boolean masked = HgramAntiPeek.isActive();
+        if (antiPeekMasked == masked) {
+            return;
+        }
+        antiPeekMasked = masked;
+        // Anti-peek covers the window in the same frame; its reveal can animate back.
+        session.setFloatingPrivacyMasked(masked);
+    }
+
+    private void unregisterObserver() {
+        if (!observerRegistered) {
+            return;
+        }
+        observerRegistered = false;
+        NotificationCenter.getGlobalInstance().removeObserver(antiPeekObserver, NotificationCenter.updateInterfaces);
     }
 
     /** Another message is played or its chat settings changed. */
@@ -194,6 +231,7 @@ public final class RoundVideoPip implements PipContent {
 
     @Override
     public void onDismissed() {
+        unregisterObserver();
         target = null;
         MediaController.getInstance().onRoundPipDismissed(this, session.isDismissedByUser());
     }

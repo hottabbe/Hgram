@@ -53,6 +53,8 @@ import org.telegram.ui.bots.BotWebViewAttachedSheet;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.utils.twidget.WidgetProfileDebug;
 import org.telegram.utils.twidget.WidgetSandboxSession;
+import xyz.nextalone.nagram.hgram.HgramAntiPeek;
+import xyz.nextalone.nagram.hgram.HgramAntiPeekProfileMask;
 
 import java.util.List;
 
@@ -84,10 +86,14 @@ public class BotProfileWidgetActivity extends BaseFragment implements Notificati
     private BotProfileWidgetPage page;
     private TitlePill pill;
     private SimpleActionBarMenuItem menuItem;
+    private HgramAntiPeekProfileMask antiPeekProfileMask;
     private boolean closingToProfile;
 
     /** The page that shows `userId`'s widget, or null when the bot has none (as far as the client knows): a ProfileActivity then. */
     public static BotProfileWidgetActivity of(int account, long userId) {
+        // Anti-peek prefers the profile, which masks itself: nothing of the bot's widget opens
+        // under the mask. A page already open covers itself with the same mask (createView).
+        if (HgramAntiPeek.isActive()) return null;
         TLRPC.User user = MessagesController.getInstance(account).getUser(userId);
         if (user == null || !user.bot || WidgetSandboxSession.disabledByConfig()) return null;
         TLRPC.UserFull full = MessagesController.getInstance(account).getUserFull(userId);
@@ -126,6 +132,16 @@ public class BotProfileWidgetActivity extends BaseFragment implements Notificati
         return false;
     }
 
+    private void updateHgramProfileMask() {
+        if (antiPeekProfileMask == null) return;
+        antiPeekProfileMask.invalidate();
+        if (fragmentView != null) {
+            fragmentView.setImportantForAccessibility(HgramAntiPeek.isActive()
+                    ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        }
+    }
+
 
 
     @Override
@@ -146,6 +162,7 @@ public class BotProfileWidgetActivity extends BaseFragment implements Notificati
         getNotificationCenter().removeObserver(this, NotificationCenter.updateInterfaces);
         getNotificationCenter().removeObserver(this, NotificationCenter.dialogsNeedReload);
         if (page != null) page.release();
+        antiPeekProfileMask = null;
         super.onFragmentDestroy();
     }
 
@@ -211,6 +228,12 @@ public class BotProfileWidgetActivity extends BaseFragment implements Notificati
         root.addView(pill, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         pill.glass.setColorProvider(BlurredBackgroundProviderImpl.simpleActionBar(getResourceProvider())).setPadding(dp(6));
         pill.updateTexts();
+
+        antiPeekProfileMask = new HgramAntiPeekProfileMask(context);
+        // The widget paints through WidgetView's Canvas (its layers are rendered offscreen into
+        // bitmaps): no SurfaceView punches through, so this ordinary view above the root covers it.
+        root.addView(antiPeekProfileMask, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        updateHgramProfileMask();
 
         updateWidget();
         return fragmentView;
@@ -386,6 +409,7 @@ public class BotProfileWidgetActivity extends BaseFragment implements Notificati
             updateWidget();
             updateMenu();
         } else if (id == NotificationCenter.updateInterfaces) {
+            updateHgramProfileMask();
             if (pill != null) pill.updateTexts();
             updateMenu();
         } else if (id == NotificationCenter.dialogsNeedReload) {
@@ -396,6 +420,7 @@ public class BotProfileWidgetActivity extends BaseFragment implements Notificati
     @Override
     public void onResume() {
         super.onResume();
+        updateHgramProfileMask();
         if (page != null) {
             page.setActive(true);
             page.updateState();
