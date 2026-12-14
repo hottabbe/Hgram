@@ -4016,6 +4016,7 @@ void ConnectionsManager::setSystemLangCode(std::string langCode) {
 
 void ConnectionsManager::resumeNetwork(bool partial) {
     scheduleTask([&, partial] {
+        const bool returningToForeground = !partial && lastPauseTime != 0;
         if (lastMonotonicPauseTime != 0) {
             int64_t diff = (getCurrentTimeMonotonicMillis() - lastMonotonicPauseTime) / 1000;
             int64_t systemDiff = getCurrentTime() - lastSystemPauseTime;
@@ -4046,6 +4047,11 @@ void ConnectionsManager::resumeNetwork(bool partial) {
             engineSetOnline(lastPauseTime == 0);
             if (!networkPaused) {
                 engineSetPaused(false);
+            }
+        } else if (returningToForeground && networkAvailable && proxyAddress.empty()) {
+            auto *datacenter = getDatacenterWithId(currentDatacenterId);
+            if (datacenter != nullptr && datacenter->genericConnection != nullptr) {
+                datacenter->genericConnection->retryStalledConnectOnResume();
             }
         }
         if (!networkPaused) {

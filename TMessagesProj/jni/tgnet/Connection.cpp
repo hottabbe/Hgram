@@ -11,6 +11,7 @@
 #include <cstring>
 #include <openssl/sha.h>
 #include <algorithm>
+#include <netinet/tcp.h>
 #include "Connection.h"
 #include "ConnectionsManager.h"
 #include "BuffersStorage.h"
@@ -396,6 +397,24 @@ void Connection::connect() {
         }
     }
     connectionInProcess = false;
+}
+
+void Connection::retryStalledConnectOnResume() {
+    if (connectionState != TcpConnectionStageConnecting || socketFd < 0) {
+        return;
+    }
+
+    // Let a fresh SYN or an already established socket continue normally.
+    struct tcp_info info = {};
+    socklen_t length = sizeof(info);
+    if (getsockopt(socketFd, IPPROTO_TCP, TCP_INFO, &info, &length) != 0 ||
+            info.tcpi_state != TCP_SYN_SENT || info.tcpi_retransmits == 0) {
+        return;
+    }
+
+    if (LOGS_ENABLED) DEBUG_D("account%u: retry stalled main TCP connection on foreground", currentDatacenter->instanceNum);
+    suspendConnection();
+    connect();
 }
 
 void Connection::reconnect() {

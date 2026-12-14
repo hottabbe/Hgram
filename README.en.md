@@ -27,7 +27,7 @@
 
 Hgram adds on-device voice transcription and photo OCR, compact albums, a local archive of deleted messages and edits, and separate controls for chats, feeds, networking, privacy, and haptics. These features are grouped under **Settings → N-Config → Hgram settings**.
 
-Repository state: **Hgram 1322**, based on **Telegram 13.4.6**.
+Repository state: **Hgram 1323**, based on **Telegram 13.4.6**.
 
 ## What Hgram adds to Nagram
 
