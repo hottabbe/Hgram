@@ -24,6 +24,7 @@ import tw.nekomimi.nekogram.utils.UIUtil
 import tw.nekomimi.nekogram.utils.uDismiss
 import tw.nekomimi.nekogram.utils.uUpdate
 import xyz.nextalone.nagram.NaConfig
+import xyz.nextalone.nagram.hgram.hsf.HsfMessage
 import xyz.nextalone.nagram.helper.MessageHelper
 import java.util.Locale
 import java.util.WeakHashMap
@@ -76,14 +77,15 @@ fun ChatActivity.translateMessages(
         ?: emptyList(),
     autoTranslate: Boolean = false
 ) {
-    if (messages.isEmpty() || messages.any { it.translating }) return
+    val targets = messages.filterNot { HsfMessage.candidate(it.messageOwner) }
+    if (targets.isEmpty() || targets.any { it.translating }) return
 
-    if (messages.all { it.translated }) {
-        messages.forEach { clearTranslation(it) }
+    if (targets.all { it.translated }) {
+        targets.forEach { clearTranslation(it) }
         return
     }
 
-    messages.forEach { it.translating = true }
+    targets.forEach { it.translating = true }
 
     // Auto translation starts one job per incoming message, so the cancel flag, the progress
     // label and the bounded dispatcher are per chat and shared by every job of this dialog.
@@ -93,13 +95,13 @@ fun ChatActivity.translateMessages(
     val scope = translationScope()
 
     scope.launch {
-        val progress = ProgressCounter(messages.size, status)
+        val progress = ProgressCounter(targets.size, status)
         try {
-            messages.map { message ->
+            targets.map { message ->
                 async { translateOne(message, target, timeline, cancel, status, progress) }
             }.awaitAll()
         } finally {
-            messages.forEach { it.translating = false }
+            targets.forEach { it.translating = false }
             UIUtil.runOnUIThread { if (!cancel.get()) status?.uDismiss() }
         }
     }

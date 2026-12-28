@@ -31884,7 +31884,14 @@ public class ChatActivity extends BaseFragment implements
                 }
                 CharSequence pinnedText = null;
                 pinnedMessageObject.updateTranslation(false);
-                if (pinnedMessageObject.type == MessageObject.TYPE_MUSIC) {
+                HsfMessage hsf = pinnedMessageObject.resolveHsf(HsfEngine.INSTALLED);
+                String hsfPreview = hsf == null ? null : hsf.previewText();
+                if (hsfPreview != null) {
+                    if (hsfPreview.length() > 150) {
+                        hsfPreview = hsfPreview.substring(0, 150);
+                    }
+                    pinnedText = Emoji.replaceEmoji(hsfPreview.replace('\n', ' '), messageTextView.getPaint().getFontMetricsInt(), false);
+                } else if (pinnedMessageObject.type == MessageObject.TYPE_MUSIC) {
                     pinnedText = String.format("%s - %s", pinnedMessageObject.getMusicAuthor(), pinnedMessageObject.getMusicTitle());
                 } else if (pinnedMessageObject.type == MessageObject.TYPE_POLL) {
                     if (pinnedMessageObject.messageOwner.media instanceof TLRPC.TL_messageMediaPoll) {
@@ -31930,7 +31937,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
                 if (pinnedText != null) {
-                    if (pinnedText instanceof Spannable) {
+                    if (hsfPreview == null && pinnedText instanceof Spannable) {
                         MediaDataController.addTextStyleRuns(pinnedMessageObject, (Spannable) pinnedText, TextStyleSpan.FLAG_STYLE_SPOILER | TextStyleSpan.FLAG_STYLE_STRIKE);
                     }
                     messageTextView.setText(AnimatedEmojiSpan.cloneSpans(pinnedText));

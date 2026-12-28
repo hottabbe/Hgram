@@ -54,6 +54,7 @@ import java.util.Set;
 
 import tw.nekomimi.nekogram.transtale.popupwrapper.LanguageDetector;
 import xyz.nextalone.nagram.NaConfig;
+import xyz.nextalone.nagram.hgram.hsf.HsfMessage;
 import xyz.nextalone.nagram.SummarizeTextButtonStatus;
 import xyz.nextalone.nagram.hgram.HgramSummarizer;
 
@@ -151,6 +152,7 @@ public class TranslateController extends BaseController {
             messageObject != null &&
             messageObject.messageOwner != null &&
             (alwaysShow || messageObject.messageOwner.summary_from_language != null) &&
+            !HsfMessage.candidate(messageObject.messageOwner) &&
             !messageObject.isOutOwner() &&
             !messageObject.isRestrictedMessage &&
             !messageObject.isSponsored() &&
@@ -177,6 +179,7 @@ public class TranslateController extends BaseController {
             !messageObject.isOutOwner() &&
             !messageObject.isRestrictedMessage &&
             !messageObject.isSponsored() &&
+            !HsfMessage.candidate(messageObject.messageOwner) &&
             !(MessageObject.getMedia(messageObject) instanceof TLRPC.TL_messageMediaWidget) &&
             (
                 messageObject.type == MessageObject.TYPE_TEXT ||

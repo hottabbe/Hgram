@@ -119,7 +119,7 @@ public final class HsfMessage {
                 || m.via_business_bot_id != 0 || m.via_bot_id != 0 || m.guestchat_via_from != null
                 || m.ephemeralReceiverBotId != 0 || m.ephemeralAnchorMsgId != 0 || m.welcomeTemplateFirst
                 || m.paid_message_stars != 0 || m.paid_suggested_post_stars || m.paid_suggested_post_ton
-                || m.hide || m.effect != 0 || m.summarizedOpen
+                || m.hide || m.effect != 0
                 || m.restriction_reason != null && !m.restriction_reason.isEmpty()) return false;
         // A regular forward changes attribution, not the body. Telegram may mark the fallback username.
         // No payload entities, hidden links, custom emoji, spoilers or formatting are accepted.

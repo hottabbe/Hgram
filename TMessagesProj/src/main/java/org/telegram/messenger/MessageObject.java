@@ -212,7 +212,7 @@ public class MessageObject {
 
     private boolean allowsHsf() {
         return type == TYPE_TEXT && messageOwner != null && localType == 0 && !scheduled && !preview && !previewForward
-                && !sendPreview && !isRepostPreview && !isBotPendingDraft && !translated && !isRestrictedMessage && !isSponsored()
+                && !sendPreview && !isRepostPreview && !isBotPendingDraft && !isRestrictedMessage && !isSponsored()
                 && !isHgramDeleted && !deleted && eventId == 0 && !isEphemeral()
                 && !DialogObject.isEncryptedDialog(getDialogId()) && !isSensitive();
     }
@@ -3948,6 +3948,15 @@ public class MessageObject {
     public boolean translatedLocally = false;
     public boolean updateTranslation(boolean force) {
         boolean replyUpdated = replyMessageObject != null && replyMessageObject != this && replyMessageObject.updateTranslation(force);
+        if (HsfMessage.candidate(messageOwner)) {
+            translatedLocally = false;
+            if (translated || summarized) {
+                applyNewText();
+                generateCaption();
+                return true;
+            }
+            return replyUpdated;
+        }
         TranslateController translateController = MessagesController.getInstance(currentAccount).getTranslateController();
         final TLRPC.TL_textWithEntities translatedText = messageOwner != null ? (messageOwner.voiceTranscriptionOpen ? messageOwner.translatedVoiceTranscription : messageOwner.translatedText) : null;
         final TLRPC.TL_textWithEntities summarizedText = messageOwner != null && messageOwner.summarizedOpen ? messageOwner.summaryText : null;
@@ -4043,7 +4052,7 @@ public class MessageObject {
      * be restored afterwards for the translation to remain visible.
      */
     public void applyLocalTranslationState(MessageObject other) {
-        translatedLocally = other != null && other.translatedLocally;
+        translatedLocally = other != null && other.translatedLocally && !HsfMessage.candidate(messageOwner);
         if (translatedLocally) {
             updateTranslation(false);
         }

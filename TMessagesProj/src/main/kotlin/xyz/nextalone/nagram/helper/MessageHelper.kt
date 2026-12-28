@@ -54,6 +54,7 @@ import org.telegram.ui.Components.ColoredImageSpan
 import tw.nekomimi.nekogram.NekoConfig
 import tw.nekomimi.nekogram.utils.UIUtil.runOnIoDispatcher
 import xyz.nextalone.nagram.NaConfig
+import xyz.nextalone.nagram.hgram.hsf.HsfMessage
 
 import java.io.File
 import java.io.FileInputStream
@@ -283,7 +284,9 @@ object MessageHelper {
 
     @JvmStatic
     fun isMessageObjectAutoTranslatable(messageObject: MessageObject): Boolean {
-        if (messageObject.translated || messageObject.translating || messageObject.isOutOwner) {
+        if (messageObject.translated || messageObject.translating || messageObject.isOutOwner
+            || HsfMessage.candidate(messageObject.messageOwner)
+        ) {
             return false
         }
         return if (messageObject.isPoll) {

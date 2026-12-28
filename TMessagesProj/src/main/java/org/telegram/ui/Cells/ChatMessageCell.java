@@ -6941,12 +6941,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private void setMessageContent(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
         boolean hsfChanged = bindHsf(messageObject, groupedMessages);
         boolean hgramSameMessage = currentMessageObject == messageObject;
-        boolean hgramCanAnalyze = groupedMessages == null && messageObject.isFromChannel();
+        boolean hsfWire = HsfMessage.candidate(messageObject.messageOwner);
+        boolean hgramCanAnalyze = groupedMessages == null && !hsfWire && messageObject.isFromChannel();
         int hgramEditDate = messageObject.messageOwner != null ? messageObject.messageOwner.edit_date : 0;
         String hgramCurrentText = hgramSameMessage && hgramCanAnalyze
                 && (messageObject.forceUpdate || hgramAnalyzedEditDate != hgramEditDate)
                 ? getHgramPostText(messageObject) : null;
-        boolean hgramTextChanged = hgramCurrentText != null && !TextUtils.equals(hgramAnalyzedText, hgramCurrentText);
+        boolean hgramTextChanged = (hgramCurrentText != null || hsfWire) && !TextUtils.equals(hgramAnalyzedText, hgramCurrentText);
         if (!hgramSameMessage || hgramTextChanged || hgramAnalyzedGrouped != (groupedMessages != null)) {
             if (hgramSameMessage && hgramTextChanged && hgramPostText != null) {
                 HgramPostDeduplicator.getInstance(currentAccount).removeSeen(hgramPostDialogId, hgramPostMessageId);

@@ -43,10 +43,13 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper.SendMessageParams;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.TranslateController;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
+
+import xyz.nextalone.nagram.helper.MessageHelper;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -130,8 +133,21 @@ public class HsfAndroidTest {
         assertNull(message.resolveHsf(engine));
         message.preview = false;
         message.translated = true;
-        assertNull(message.resolveHsf(engine));
-        message.translated = false;
+        HsfMessage translated = message.resolveHsf(engine);
+        assertNotNull(translated);
+        assertTrue(message.isCurrentHsf(translated));
+        assertFalse(TranslateController.isTranslatable(message));
+        assertFalse(MessageHelper.isMessageObjectAutoTranslatable(message));
+        raw.translatedText = new TLRPC.TL_textWithEntities();
+        raw.translatedText.text = "Cached translation";
+        message.translatedLocally = true;
+        message.messageText = raw.translatedText.text;
+        Theme.createChatResources(context, false);
+        assertTrue(message.updateTranslation());
+        assertFalse(message.translated);
+        assertFalse(message.translatedLocally);
+        assertEquals(original, message.messageText.toString());
+        assertSame(translated, message.resolveHsf(engine));
         raw.dialog_id = org.telegram.messenger.DialogObject.makeEncryptedDialogId(7);
         assertNull(message.resolveHsf(engine));
         assertEquals(0, module.edits + module.inline + module.overlay + module.dialog);
