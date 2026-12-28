@@ -3345,17 +3345,28 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
     }
 
+    private void markChatVideoFrameReady() {
+        hideRoundFrame();
+        if (currentAspectRatioFrameLayout != null && !currentAspectRatioFrameLayout.isDrawingReady()) {
+            isDrawingWasReady = true;
+            currentAspectRatioFrameLayout.setDrawingReady(true);
+            currentTextureViewContainer.setTag(1);
+            currentTextureViewContainer.invalidate();
+        }
+    }
+
     public void setCurrentVideoVisible(boolean visible) {
         if (currentAspectRatioFrameLayout == null || videoPlayer == null) {
             return;
         }
+        final boolean roundVideo = playingMessageObject != null && playingMessageObject.isRoundVideo();
         if (visible) {
             final Bitmap frame = roundPip != null ? roundPip.getCurrentFrame() : null;
             final boolean wasInPip = roundPip != null;
             if (currentAspectRatioFrameLayout.getParent() == null) {
                 currentTextureViewContainer.addView(currentAspectRatioFrameLayout);
             }
-            if (isDrawingWasReady) {
+            if (!roundVideo && isDrawingWasReady) {
                 currentAspectRatioFrameLayout.setDrawingReady(true);
             }
             videoPlayer.setTextureView(currentTextureView);
@@ -3369,6 +3380,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             }
             if (roundPip != null && currentAspectRatioFrameLayout.getParent() != null) {
                 hideRoundFrame();
+                if (roundVideo) {
+                    isDrawingWasReady = false;
+                    currentAspectRatioFrameLayout.setDrawingReady(false);
+                }
                 currentTextureViewContainer.removeView(currentAspectRatioFrameLayout);
             }
         }
@@ -3559,12 +3574,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
             @Override
             public void onRenderedFirstFrame() {
-                hideRoundFrame();
-                if (currentAspectRatioFrameLayout != null && !currentAspectRatioFrameLayout.isDrawingReady()) {
-                    isDrawingWasReady = true;
-                    currentAspectRatioFrameLayout.setDrawingReady(true);
-                    currentTextureViewContainer.setTag(1);
-                }
+                markChatVideoFrameReady();
             }
 
             @Override
@@ -3866,17 +3876,25 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
                 @Override
                 public void onRenderedFirstFrame() {
-                    hideRoundFrame();
-                    if (currentAspectRatioFrameLayout != null && !currentAspectRatioFrameLayout.isDrawingReady()) {
-                        isDrawingWasReady = true;
-                        currentAspectRatioFrameLayout.setDrawingReady(true);
-                        currentTextureViewContainer.setTag(1);
-                        //if (currentTextureViewContainer != null && currentTextureViewContainer.getVisibility() != View.VISIBLE) {
-                        //    currentTextureViewContainer.setVisibility(View.VISIBLE);
-                        //}
+                    if (tag != playerNum) {
+                        return;
+                    }
+                    if (!messageObject.isRoundVideo()) {
+                        markChatVideoFrameReady();
                     }
                     if (videoPlayer != null && CastSync.isActive()) {
                         videoPlayer.setMute(true);
+                    }
+                }
+
+                @Override
+                public void onSurfaceTextureUpdated(SurfaceTexture surfaceTexture) {
+                    // A decoder frame may have been rendered to PiP instead of the chat.
+                    // Switch from the preview only once the inline texture receives a frame.
+                    if (tag == playerNum && messageObject.isRoundVideo() && roundPip == null
+                            && currentTextureView != null && currentTextureView.getSurfaceTexture() == surfaceTexture
+                            && currentAspectRatioFrameLayout != null && !currentAspectRatioFrameLayout.isDrawingReady()) {
+                        markChatVideoFrameReady();
                     }
                 }
 

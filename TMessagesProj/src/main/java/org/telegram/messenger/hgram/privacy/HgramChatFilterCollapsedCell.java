@@ -2,6 +2,7 @@ package org.telegram.messenger.hgram.privacy;
 
 import android.content.Context;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -65,5 +66,16 @@ public final class HgramChatFilterCollapsedCell extends FrameLayout {
         setTranslationX(0f);
         setTranslationY(0f);
         setVisibility(GONE);
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        // RecyclerView measures GONE rows directly; without this the reused cell keeps
+        // its 40dp minimum height and hidden short-chain rows still reserve vertical space.
+        if (getVisibility() == View.GONE) {
+            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), 0);
+            return;
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 }

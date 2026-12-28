@@ -13859,13 +13859,13 @@ public class ChatActivity extends BaseFragment implements
 
             aspectRatioFrameLayout = new AspectRatioFrameLayout(getParentActivity());
             aspectRatioFrameLayout.setBackgroundColor(0);
-            if (add) {
-                videoPlayerContainer.addView(aspectRatioFrameLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
-            }
 
             videoTextureView = new TextureView(getParentActivity());
             videoTextureView.setOpaque(false);
             aspectRatioFrameLayout.addView(videoTextureView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        }
+        if (add && aspectRatioFrameLayout.getParent() == null) {
+            videoPlayerContainer.addView(aspectRatioFrameLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
         }
         ViewGroup parent = (ViewGroup) videoPlayerContainer.getParent();
         if (parent != null && parent != contentView) {
