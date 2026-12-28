@@ -316,8 +316,8 @@ public class ChatMessageTransitionParams {
             lastDrawingBackgroundRect.set(cell.currentBackgroundDrawable.getBounds());
         }
         lastDrawingSideMenuEnabled = cell.isSideMenuEnabled;
-        lastDrawingTextBlocks = cell.currentMessageObject != null ? cell.currentMessageObject.textLayoutBlocks : null;
-        lastDrawingTextWidth = cell.currentMessageObject != null ? cell.currentMessageObject.textWidth : 0;
+        lastDrawingTextBlocks = cell.currentMessageObject != null && !cell.hasHsfBody() ? cell.currentMessageObject.textLayoutBlocks : null;
+        lastDrawingTextWidth = lastDrawingTextBlocks != null ? cell.currentMessageObject.textWidth : 0;
         lastDrawingEdited = cell.edited;
         lastDrawingRichLayout = cell.currentMessageObject != null ? cell.currentMessageObject.richLayout : null;
 
@@ -450,7 +450,7 @@ public class ChatMessageTransitionParams {
         }
 
         animateMessageText = false;
-        if (cell.currentMessageObject.textLayoutBlocks != lastDrawingTextBlocks) {
+        if (!cell.hasHsfBody() && cell.currentMessageObject.textLayoutBlocks != lastDrawingTextBlocks) {
             boolean sameText = true;
             if (cell.currentMessageObject.textWidth != lastDrawingTextWidth && lastDrawingSideMenuEnabled != cell.isSideMenuEnabled) {
                 sameText = false;

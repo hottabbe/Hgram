@@ -160,6 +160,8 @@ import xyz.nextalone.nagram.NaConfig;
 import xyz.nextalone.nagram.hgram.HgramConfig;
 import xyz.nextalone.nagram.hgram.HgramHapticProfile;
 import xyz.nextalone.nagram.hgram.HgramHaptics;
+import xyz.nextalone.nagram.hgram.hsf.HsfEngine;
+import xyz.nextalone.nagram.hgram.hsf.HsfMessage;
 
 public class DialogCell extends BaseCell implements StoriesListPlaceProvider.AvatarOverlaysView, Theme.Colorable {
 
@@ -2039,8 +2041,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                     }
                                 }
                             } else {
+                                String hsfPreview = getHsfPreview();
                                 if (!TextUtils.isEmpty(restrictionReason)) {
                                     messageString = restrictionReason;
+                                } else if (hsfPreview != null) {
+                                    messageString = AndroidUtilities.replaceNewLines(hsfPreview);
                                 } else if (MessageObject.isTopicActionMessage(message)) {
                                     if (message.messageTextShort != null && (!(message.messageOwner.action instanceof TLRPC.TL_messageActionTopicCreate) || !isTopic)) {
                                         messageString = message.messageTextShort;
@@ -6126,7 +6131,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
         if (encryptedChat == null) {
             StringBuilder messageString = new StringBuilder();
-            messageString.append(message.messageText);
+            String hsfPreview = getHsfPreview();
+            messageString.append(hsfPreview != null ? hsfPreview : message.messageText);
             if (!message.isMediaEmpty()) {
                 MessageObject captionMessage = getCaptionMessage();
                 if (captionMessage != null && !TextUtils.isEmpty(captionMessage.caption)) {
@@ -6409,13 +6415,21 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
     }
 
+    private String getHsfPreview() {
+        HsfMessage hsf = message == null || encryptedChat != null ? null : message.resolveHsf(HsfEngine.INSTALLED);
+        return hsf == null ? null : hsf.previewText();
+    }
+
     public SpannableStringBuilder getMessageStringFormatted(int messageFormatType, String restrictionReason, CharSequence messageNameString, boolean applyThumbs) {
         SpannableStringBuilder stringBuilder;
         MessageObject captionMessage = getCaptionMessage();
         CharSequence msgText = message != null ? message.messageText : null;
+        String hsfPreview = getHsfPreview();
         applyName = true;
         if (!TextUtils.isEmpty(restrictionReason)) {
             stringBuilder = formatInternal(messageFormatType, restrictionReason, messageNameString);
+        } else if (hsfPreview != null) {
+            stringBuilder = formatInternal(messageFormatType, AndroidUtilities.replaceNewLines(hsfPreview), messageNameString);
         } else if (message.messageOwner instanceof TLRPC.TL_messageService) {
             CharSequence mess;
             if (message.messageTextShort != null && (!(message.messageOwner.action instanceof TLRPC.TL_messageActionTopicCreate) || !isTopic)) {

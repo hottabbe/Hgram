@@ -120,11 +120,13 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
 
     @Override
     public AccessibilityNodeInfo createAccessibilityNodeInfo(int virtualViewId) {
+        if (virtualViewId != HOST_VIEW_ID && (cell.hiddenHsfBody() || hiddenBodyLink(virtualViewId))) return null;
         int[] pos = {0, 0};
         cell.getLocationOnScreen(pos);
         if (virtualViewId == HOST_VIEW_ID) {
             AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(cell);
             cell.onInitializeAccessibilityNodeInfo(info);
+            if (cell.hiddenHsfBody()) return info;
             if (!cell.isHgramShortCollapsed() && cell.isHgramDuplicateCollapsed()) {
                 // The compact label is the whole node: do not expose hidden post text or stale child bounds.
                 info.setEnabled(true);
@@ -181,7 +183,9 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                         sb.append(formatString(R.string.AccDescrDocumentType, fileName.substring(fileName.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT)));
                     }
                 }
-                if (cell.currentMessageObject.richLayout != null && !cell.currentMessageObject.richLayout.blocks.isEmpty()) {
+                if (cell.hasHsfBody()) {
+                    sb.append(cell.messageBodyText());
+                } else if (cell.currentMessageObject.richLayout != null && !cell.currentMessageObject.richLayout.blocks.isEmpty()) {
                     for (RichMessageLayout.RichBlock block : cell.currentMessageObject.richLayout.blocks) {
                         if (!block.isVisible()) {
                             continue;
@@ -291,7 +295,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                     sb.append("\n");
                     sb.append(cell.currentMessageObject.getVoiceTranscription());
                 } else {
-                    if (MessageObject.getMedia(cell.currentMessageObject.messageOwner) != null && !TextUtils.isEmpty(cell.currentMessageObject.caption)) {
+                    if (!cell.hasHsfBody() && MessageObject.getMedia(cell.currentMessageObject.messageOwner) != null && !TextUtils.isEmpty(cell.currentMessageObject.caption)) {
                         sb.append("\n");
                         sb.append(cell.currentMessageObject.caption);
                     }
@@ -443,7 +447,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
             if (cell.drawSummarizeButton || cell.drawSummaryReply) {
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_action_summarize, getString("SummaryTitle", R.string.SummaryTitle)));
             }
-            if (cell.currentMessageObject.textLayoutBlocks != null) {
+            if (!cell.hasHsfBody() && cell.currentMessageObject.textLayoutBlocks != null) {
                 for (MessageObject.TextLayoutBlock block : cell.currentMessageObject.textLayoutBlocks) {
                     if (block.hasCodeCopyButton) {
                         info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_action_copy_code, getString("CopyCode", R.string.CopyCode)));
@@ -465,7 +469,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                 if (cell.isChat && cell.currentUser != null && !cell.currentMessageObject.isOut()) {
                     info.addChild(cell, PROFILE);
                 }
-                if (cell.currentMessageObject.messageText instanceof Spannable) {
+                if (!cell.hasHsfBody() && cell.currentMessageObject.messageText instanceof Spannable) {
                     Spannable buffer = (Spannable) cell.currentMessageObject.messageText;
                     CharacterStyle[] links = buffer.getSpans(0, buffer.length(), ClickableSpan.class);
                     i = 0;
@@ -474,7 +478,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                         i++;
                     }
                 }
-                if (cell.currentMessageObject.caption instanceof Spannable && cell.captionLayout != null) {
+                if (!cell.hasHsfBody() && cell.currentMessageObject.caption instanceof Spannable && cell.captionLayout != null) {
                     Spannable buffer = (Spannable) cell.currentMessageObject.caption;
                     CharacterStyle[] links = buffer.getSpans(0, buffer.length(), ClickableSpan.class);
                     i = 0;
@@ -921,8 +925,14 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
         }
     }
 
+    // TalkBack can request or click a previously advertised virtual node after an edit or reuse.
+    private boolean hiddenBodyLink(int id) {
+        return cell.hasHsfBody() && id >= LINK_IDS_START && id < RICH_MEDIA_START && id != PROFILE;
+    }
+
     @Override
     public boolean performAction(int virtualViewId, int action, Bundle arguments) {
+        if (virtualViewId != HOST_VIEW_ID && (cell.hiddenHsfBody() || hiddenBodyLink(virtualViewId))) return false;
         if (virtualViewId == HOST_VIEW_ID) {
             cell.performAccessibilityAction(action, arguments);
         } else {

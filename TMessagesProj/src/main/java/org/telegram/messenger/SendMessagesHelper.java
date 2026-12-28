@@ -4630,6 +4630,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void sendMessage(SendMessageParams sendMessageParams) {
+        sendMessageParams.queuedLocally = false;
         final SendMessageChatArguments sendMessageChatArguments = sendMessageParams.sendMessageChatArguments != null ?
                 sendMessageParams.sendMessageChatArguments : SendMessageChatArguments.EMPTY;
         String message = sendMessageParams.message;
@@ -4720,6 +4721,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         }
 
         final long payStars = ephemeralReceiverBotId != 0 ? 0 : _payStars;
+        if (sendMessageParams.requireFree && payStars != 0) return;
         if (payStars != sendMessageParams.payStars && !isGroup && ephemeralReceiverBotId == 0) {
             AlertsCreator.ensurePaidMessageConfirmation(currentAccount, peer, 1, newPayStars -> {
                 sendMessageParams.payStars = newPayStars;
@@ -5592,6 +5594,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     mode = 0;
                 }
                 MessagesStorage.getInstance(currentAccount).putMessages(arr, false, true, false, 0, mode, threadMessageId);
+                sendMessageParams.queuedLocally = true;
                 MessagesController.getInstance(currentAccount).updateInterfaceWithMessages(peer, objArr, mode);
                 if (scheduleDate == 0) {
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogsNeedReload);
@@ -12763,6 +12766,16 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public static class SendMessageParams {
+        /** Reject a price change instead of continuing this send in an asynchronous confirmation callback. */
+        public boolean requireFree;
+
+        /** A single message reached the local outbox. Preflight rejection and pending confirmation leave this false. */
+        private boolean queuedLocally;
+
+        public boolean wasQueuedLocally() {
+            return queuedLocally;
+        }
+
         public String message;
         public String caption;
         public TLRPC.MessageMedia location;

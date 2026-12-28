@@ -86,6 +86,7 @@ import android.view.SoundEffectConstants;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewStructure;
 import android.view.Window;
 import android.view.accessibility.AccessibilityEvent;
@@ -287,6 +288,9 @@ import xyz.nextalone.nagram.hgram.HgramShortChainLayout;
 import xyz.nextalone.nagram.hgram.HgramShortChainPayload;
 import xyz.nextalone.nagram.hgram.HgramShortMessageMerger;
 import xyz.nextalone.nagram.hgram.HgramSummarizer;
+import xyz.nextalone.nagram.hgram.hsf.HsfCard;
+import xyz.nextalone.nagram.hgram.hsf.HsfEngine;
+import xyz.nextalone.nagram.hgram.hsf.HsfMessage;
 
 import static xyz.nextalone.nagram.helper.MessageHelper.showForwardDate;
 
@@ -539,6 +543,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public void setVisibleOnScreen(boolean visibleOnScreen, float clipTop, float clipBottom) {
         if (this.visibleOnScreen != visibleOnScreen) {
             this.visibleOnScreen = visibleOnScreen;
+            if (!visibleOnScreen) stopHsf();
             checkImageReceiversAttachState();
             if (visibleOnScreen) {
                 invalidate();
@@ -908,6 +913,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         default void didPressEffect(ChatMessageCell cell) {
 
         }
+
+        default HsfEngine getHsfEngine(ChatMessageCell cell, MessageObject message) { return null; }
+        default boolean isHsfGiftOpen(HsfMessage source) { return false; }
+        default void didPressHsf(ChatMessageCell cell, HsfMessage source) {}
+        default void didHideHsf(HsfMessage source) {}
 
         default void didPressFactCheckWhat(ChatMessageCell cell, int cx, int cy) {
 
@@ -1798,6 +1808,103 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public static final int HGRAM_ACTION_COLLAPSE = 0x0f3a0101;
     private static final int HGRAM_ACTION_ALBUM_NEXT = 0x0f3a0102;
     private static final int HGRAM_ACTION_ALBUM_PREV = 0x0f3a0103;
+    private static final int HGRAM_ACTION_HSF = 0x0f3a0104;
+    private HsfCard hsfCard;
+    private ViewParent attachedParent;
+
+    public boolean isBoundToChatList(ViewGroup list) {
+        // notifyItemChanged can rebind an attached holder with a temporarily null parent.
+        // RecyclerView restores it via attachViewToParent without another window attach callback.
+        return list != null && (getParent() == list || getParent() == null && attachedParent == list);
+    }
+
+    private HsfMessage resolveHsfBody(MessageObject message, MessageObject.GroupedMessages group) {
+        if (message == null || group != null || delegate == null || !HsfMessage.candidate(message.messageOwner)) return null;
+        HsfEngine engine = delegate.getHsfEngine(this, message);
+        return engine == null ? null : message.resolveHsf(engine);
+    }
+
+    private boolean bindHsf(MessageObject message, MessageObject.GroupedMessages group) {
+        HsfMessage next = resolveHsfBody(message, group);
+        if (!hsfBodyChanged(next)) return false;
+        stopHsf();
+        hsfCard = next == null ? null : new HsfCard(next, next.isGift() && delegate.isHsfGiftOpen(next));
+        resetPressedLink(-1);
+        resetUrlPaths();
+        quoteHighlight = null;
+        currentFocusedVirtualView = -1;
+        accessibilityText = null;
+        accessibilityVirtualViewBounds.clear();
+        requestLayout();
+        invalidate();
+        return true;
+    }
+
+    private boolean hsfBodyChanged(HsfMessage next) {
+        if (hsfCard == null) return next != null;
+        return next != hsfCard.source || next.isGift() && hsfCard.wrapped() == delegate.isHsfGiftOpen(next);
+    }
+
+    public void onHsfFrame(HsfMessage source, float progress, RectF bounds) {
+        bounds.setEmpty();
+        if (hsfCard == null || hsfCard.source != source) return;
+        hsfCard.frame(progress, bounds, getX(), getY());
+        invalidate();
+    }
+
+    /** RecyclerView can bind before it assigns the chat list as the cell's parent. */
+    public void refreshHsf() {
+        if (!attachedToWindow || frozen || messageObjectToSet != null || currentMessageObject == null) return;
+        HsfMessage next = resolveHsfBody(currentMessageObject, currentMessagesGroup);
+        if (hsfBodyChanged(next)) {
+            boolean giftChanged = next != null && next.isGift() && hsfCard != null && next == hsfCard.source;
+            setMessageContent(currentMessageObject, currentMessagesGroup, pinnedBottom, pinnedTop, firstInChat, lastInChatList);
+            if (giftChanged) sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        }
+    }
+
+    private void stopHsf() {
+        if (hsfCard == null) return;
+        if (hsfCard.isPressed()) cancelCheckLongPress();
+        hsfCard.cancelTouch();
+        if (delegate != null) delegate.didHideHsf(hsfCard.source);
+    }
+
+    public boolean isShowingHsf(HsfMessage source) {
+        return hsfCard != null && hsfCard.source == source && attachedToWindow && visibleOnScreen && !frozen && isShown()
+                && !needHide && !hgramShortCollapsed && !isHgramDuplicateCollapsed() && !HgramConfig.isAntiPeekActive()
+                && currentMessageObject != null && getMessageObject() == currentMessageObject
+                && currentMessageObject.isCurrentHsf(source) && delegate != null
+                && source.belongsTo(delegate.getHsfEngine(this, currentMessageObject));
+    }
+
+    public boolean hasHsfBody() {
+        return hsfCard != null;
+    }
+
+    public boolean allowsDrawingAnchor() {
+        return !frozen && !needHide && !hgramShortCollapsed && !isHgramDuplicateCollapsed()
+                && currentMessagesGroup == null && currentMessageObject != null && getMessageObject() == currentMessageObject
+                && !hasHsfBody();
+    }
+
+    boolean hiddenHsfBody() {
+        return hsfCard != null && !isShowingHsf(hsfCard.source);
+    }
+
+    CharSequence messageBodyText() {
+        return hsfCard != null ? hsfCard.description() : currentMessageObject.messageText;
+    }
+
+    private int messageBodyHeight() {
+        return hsfCard != null ? hsfCard.height() : currentMessageObject.textHeight(transitionParams);
+    }
+
+    private void playHsf() {
+        if (hsfCard != null && isShowingHsf(hsfCard.source) && delegate.canPerformActions()) {
+            delegate.didPressHsf(this, hsfCard.source);
+        }
+    }
     private static final int HGRAM_SHORT_CHECK_SIZE_DP = 11;
     private static final int HGRAM_SHORT_CHECK_GAP_DP = 2;
     private static final int HGRAM_SHORT_READ_RESERVE_DP = 30;
@@ -2901,6 +3008,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private boolean checkTextBlockMotionEvent(MotionEvent event) {
+        if (hsfCard != null) {
+            HsfCard card = hsfCard;
+            if (!isShowingHsf(card.source)) return false;
+            boolean handled = card.touch(event, getContext(), this::playHsf);
+            if (handled && !card.isPressed()) cancelCheckLongPress();
+            return handled;
+        }
         if (!(currentMessageObject.type == MessageObject.TYPE_TEXT || currentMessageObject.type == MessageObject.TYPE_EMOJIS || currentMessageObject.type == MessageObject.TYPE_STORY_MENTION) || currentMessageObject.textLayoutBlocks == null || currentMessageObject.textLayoutBlocks.isEmpty() || !(currentMessageObject.messageText instanceof Spannable)) {
             return false;
         }
@@ -4042,7 +4156,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public boolean checkSpoilersMotionEvent(MotionEvent event, int n) {
-        if (n > 15 || getParent() == null) {
+        if (hsfCard != null || n > 15 || getParent() == null) {
             return false;
         }
         if (currentMessageObject.hasValidGroupId() && currentMessagesGroup != null && !currentMessagesGroup.isDocuments) {
@@ -5441,7 +5555,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private boolean checkTextSelection(MotionEvent event) {
-        if (delegate == null) return false;
+        if (hsfCard != null || delegate == null) return false;
         TextSelectionHelper.ChatListTextSelectionHelper textSelectionHelper = delegate.getTextSelectionHelper();
         if (textSelectionHelper == null || textSelectionHelper.isMenuEmpty()) {
             return false;
@@ -5550,6 +5664,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private void updateSelectionTextPosition() {
+        if (hsfCard != null) return;
         if (getDelegate() != null && getDelegate().getTextSelectionHelper() != null && getDelegate().getTextSelectionHelper().isSelected(currentMessageObject)) {
             int textSelectionType = getDelegate().getTextSelectionHelper().getTextSelectionType(this);
             if (textSelectionType == TextSelectionHelper.ChatListTextSelectionHelper.TYPE_DESCRIPTION) {
@@ -5887,7 +6002,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return;
         }
 
-        if (currentMessageObject != null && currentMessageObject.textLayoutBlocks != null) {
+        if (hsfCard == null && currentMessageObject != null && currentMessageObject.textLayoutBlocks != null) {
             int p = position - textY;
 
             int newFirst = -1, newLast = -1, newCount = 0;
@@ -6384,6 +6499,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     @Override
     protected void onDetachedFromWindow() {
+        stopHsf();
+        attachedParent = null;
         super.onDetachedFromWindow();
 
         if (observersGroup != null) {
@@ -6502,6 +6619,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     @Override
     public void onAttachedToWindow() {
         super.onAttachedToWindow();
+        attachedParent = getParent();
 
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -6565,6 +6683,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
 
         attachedToWindow = true;
+        refreshHsf();
 
         animationOffsetX = 0;
         slidingOffsetX = 0;
@@ -6820,6 +6939,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public MultiLayoutTypingAnimator botDraftTypingAnimator;
 
     private void setMessageContent(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
+        boolean hsfChanged = bindHsf(messageObject, groupedMessages);
         boolean hgramSameMessage = currentMessageObject == messageObject;
         boolean hgramCanAnalyze = groupedMessages == null && messageObject.isFromChannel();
         int hgramEditDate = messageObject.messageOwner != null ? messageObject.messageOwner.edit_date : 0;
@@ -6849,7 +6969,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
         }
         hgramAnalyzedEditDate = hgramEditDate;
-        if (messageObject.checkLayout() || currentPosition != null && lastHeight != AndroidUtilities.displaySize.y) {
+        if (hsfCard == null && messageObject.checkLayout() || currentPosition != null && lastHeight != AndroidUtilities.displaySize.y) {
             currentMessageObject = null;
         }
         messageObject.isOutOwnerCached = null;
@@ -6860,7 +6980,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         mediaSpoilerRevealProgress = 0f;
         TLRPC.Message newReply = messageObject.hasValidReplyMessageObject() ? messageObject.replyMessageObject.messageOwner : null;
         boolean messageIdChanged = currentMessageObject == null || currentMessageObject.getId() != messageObject.getId();
-        boolean messageChanged = currentMessageObject != messageObject || messageObject.forceUpdate || (isRoundVideo && isPlayingRound != (MediaController.getInstance().isPlayingMessage(currentMessageObject) && delegate != null && !delegate.keyboardIsOpened()));
+        boolean messageChanged = currentMessageObject != messageObject || messageObject.forceUpdate || hsfChanged
+                || hsfCard != null && (widthChanged || hsfCard.needsLayout())
+                || (isRoundVideo && isPlayingRound != (MediaController.getInstance().isPlayingMessage(currentMessageObject) && delegate != null && !delegate.keyboardIsOpened()));
         boolean dataChanged = currentMessageObject != null && currentMessageObject.getId() == messageObject.getId() && lastSendState == MessageObject.MESSAGE_SEND_STATE_EDITING && messageObject.isSent() ||
                 currentMessageObject == messageObject && (isUserDataChanged() || photoNotSet) ||
                 lastPostAuthor != messageObject.messageOwner.post_author ||
@@ -7838,16 +7960,19 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 if (messageObject.isRepostPreview) {
                     drawInstantView = false;
                 }
+                // Substitute all four body metrics before Telegram measures the bubble, names, time and reactions.
+                if (hsfCard != null) hsfCard.measure(maxWidth - getExtraTextX() * 2);
+                int lastLineWidth = hsfCard != null ? hsfCard.lastLineWidth() : messageObject.getLastLineWidth();
                 backgroundWidth = maxWidth;
-                if (hasLinkPreview && !linkPreviewAbove || hasGamePreview || hasInvoicePreview || maxWidth - messageObject.getLastLineWidth() < timeMore) {
-                    backgroundWidth = Math.max(backgroundWidth, messageObject.getLastLineWidth()) + dp(31);
+                if (hasLinkPreview && !linkPreviewAbove || hasGamePreview || hasInvoicePreview || maxWidth - lastLineWidth < timeMore) {
+                    backgroundWidth = Math.max(backgroundWidth, lastLineWidth) + dp(31);
                     backgroundWidth = Math.max(backgroundWidth, timeWidth + dp(31));
                 } else {
-                    int diff = backgroundWidth - messageObject.getLastLineWidth();
+                    int diff = backgroundWidth - lastLineWidth;
                     if (diff >= 0 && diff <= timeMore) {
                         backgroundWidth = backgroundWidth + timeMore - diff + dp(31);
                     } else {
-                        backgroundWidth = Math.max(backgroundWidth, messageObject.getLastLineWidth() + timeMore) + dp(31);
+                        backgroundWidth = Math.max(backgroundWidth, lastLineWidth + timeMore) + dp(31);
                     }
                 }
                 availableTimeWidth = backgroundWidth - dp(31);
@@ -7878,7 +8003,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         backgroundWidth = Math.min(getParentWidth() - dp(50), dp(270));
                     }
                 } else {
-                    backgroundWidth = messageObject.textWidth + getExtraTextX() * 2 + (hasGamePreview || hasInvoicePreview ? dp(10) : 0);
+                    int bodyWidth = hsfCard != null ? hsfCard.width() : messageObject.textWidth;
+                    backgroundWidth = bodyWidth + getExtraTextX() * 2 + (hasGamePreview || hasInvoicePreview ? dp(10) : 0);
                 }
                 if (messageObject.isSponsored()) {
                     totalHeight = dp(22.5f);
@@ -7890,7 +8016,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     totalHeight = messageObject.richLayout.getHeight() + dp(19.5f) + namesOffset;
                 } else {
                     totalHeight = HgramShortMessageMerger.normalCellHeight(
-                            messageObject.textHeight() + dp(19.5f), namesOffset,
+                            (hsfCard != null ? hsfCard.height() : messageObject.textHeight()) + dp(19.5f), namesOffset,
                             hgramShortFooterHeight(), 0, 0);
                 }
 
@@ -12181,14 +12307,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return;
         }
         boolean newLineForTime;
-        int lastLineWidth = (reactionsLayoutInBubble.isEmpty || reactionsLayoutInBubble.isSmall) ? currentMessageObject.getLastLineWidth() : reactionsLayoutInBubble.lastLineX;
+        int lastLineWidth = (reactionsLayoutInBubble.isEmpty || reactionsLayoutInBubble.isSmall)
+                ? (hsfCard != null ? hsfCard.lastLineWidth() : currentMessageObject.getLastLineWidth())
+                : reactionsLayoutInBubble.lastLineX;
+        boolean hasRtl = hsfCard == null ? currentMessageObject.hasRtl : hsfCard.hasRtl();
         if (!reactionsLayoutInBubble.isEmpty && !reactionsLayoutInBubble.isSmall) {
-            newLineForTime = maxWidth - lastLineWidth < timeMore || currentMessageObject.hasRtl;
+            newLineForTime = maxWidth - lastLineWidth < timeMore || hasRtl;
             if (hasInvoicePreview) {
                 totalHeight += dp(14);
             }
         } else {
-            newLineForTime = !linkPreviewAbove && (hasLinkPreview && !currentMessageObject.isSponsored() || hasFactCheck() || hasOldCaptionPreview || hasGamePreview || hasInvoicePreview) || maxWidth - lastLineWidth < timeMore || currentMessageObject.hasRtl;
+            newLineForTime = !linkPreviewAbove && (hasLinkPreview && !currentMessageObject.isSponsored() || hasFactCheck() || hasOldCaptionPreview || hasGamePreview || hasInvoicePreview) || maxWidth - lastLineWidth < timeMore || hasRtl;
         }
 
         int newLineForTimeDp = 14;
@@ -12245,7 +12374,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         MessageObject messageObject = messageObjectToSet != null ? messageObjectToSet : currentMessageObject;
         highlightedQuote = quote;
-        if (messageObject == null || TextUtils.isEmpty(text)) {
+        if (messageObject == null || TextUtils.isEmpty(text) || hsfCard != null && messageObject == currentMessageObject) {
             if (!urlPathSelection.isEmpty()) {
                 linkSelectionBlockNum = -1;
                 highlightedQuote = false;
@@ -12458,7 +12587,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public boolean setHighlightedSpan(CharacterStyle span) {
         MessageObject messageObject = messageObjectToSet != null ? messageObjectToSet : currentMessageObject;
         highlightedQuote = false;
-        if (messageObject == null || messageObject.messageOwner.message == null || span == null) {
+        if (messageObject == null || hsfCard != null || messageObject.messageOwner.message == null || span == null) {
             if (!urlPathSelection.isEmpty()) {
                 linkSelectionBlockNum = -1;
                 highlightedQuote = false;
@@ -12658,6 +12787,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private boolean frozen;
     public void freezeCell(boolean freeze) {
         this.frozen = freeze;
+        if (frozen) stopHsf();
         if (!frozen && messageObjectToSet != null && attachedToWindow) {
             messageObjectToSet.animateComments = false;
             setMessageContent(messageObjectToSet, groupedMessagesToSet, bottomNearToSet, topNearToSet, firstInChatToSet, lastInChatListToSet);
@@ -12970,7 +13100,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             hgramShortChainPendingMeasure = false;
             return;
         }
-        if (currentMessageObject != null && (currentMessageObject.checkLayout() || lastHeight != AndroidUtilities.displaySize.y)) {
+        if (currentMessageObject != null && (lastHeight != AndroidUtilities.displaySize.y
+                || (hsfCard == null ? currentMessageObject.checkLayout() : hsfCard.needsLayout() || lastWidth != getParentWidth()))) {
             inLayout = true;
             MessageObject messageObject = currentMessageObject;
             currentMessageObject = null;
@@ -13004,7 +13135,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 timeRow = dp(18);
             }
             totalHeight = HgramShortMessageMerger.normalCellHeight(
-                    currentMessageObject.textHeight() + dp(19.5f),
+                    (hsfCard != null ? hsfCard.height() : currentMessageObject.textHeight()) + dp(19.5f),
                     drawPinnedTop ? hgramStableNamesOffset : namesOffset,
                     hgramShortFooterHeight(), reactions, timeRow);
             hgramShortChainPendingMeasure = false;
@@ -13221,9 +13352,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     textY += dp(44);
                 }
             } else {
-                linkPreviewY = textY + currentMessageObject.textHeight(transitionParams) + dp(10);
+                linkPreviewY = textY + messageBodyHeight() + dp(10);
             }
-            factCheckY = linkPreviewAbove ? textY + currentMessageObject.textHeight(transitionParams) + dp(10) : linkPreviewY + linkPreviewHeight + dp(drawInstantView ? 46 : 0) + dp(linkPreviewHeight > 0 ? 4 : -8);
+            factCheckY = linkPreviewAbove ? textY + messageBodyHeight() + dp(10) : linkPreviewY + linkPreviewHeight + dp(drawInstantView ? 46 : 0) + dp(linkPreviewHeight > 0 ? 4 : -8);
         }
         if (groupMedia != null) {
             int x;
@@ -13689,7 +13820,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
         } else if (currentMessageObject.type == MessageObject.TYPE_TEXT || currentMessageObject.type == MessageObject.TYPE_STORY_MENTION || currentMessageObject.type == MessageObject.TYPE_EMOJIS || currentMessageObject.isGiveawayOrGiveawayResults()) {
             layoutTextXY(false);
-            if (!enterTransitionInProgress && currentMessageObject != null && !currentMessageObject.preview) {
+            if ((!enterTransitionInProgress || hsfCard != null) && currentMessageObject != null && !currentMessageObject.preview) {
                 if (!transitionParams.animateExpandedQuotes || delegate == null || delegate.canDrawOutboundsContent()) {
                     if (animatedEmojiStack != null && ((currentMessageObject.textLayoutBlocks != null && !currentMessageObject.textLayoutBlocks.isEmpty()) || (transitionParams.animateOutTextBlocks != null && !transitionParams.animateOutTextBlocks.isEmpty()))) {
                         animatedEmojiStack.clearPositions();
@@ -14659,11 +14790,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 textY += dp(44);
             }
         } else {
-            linkPreviewY = textY + currentMessageObject.textHeight(transitionParams) + dp(10);
+            linkPreviewY = textY + messageBodyHeight() + dp(10);
         }
-        factCheckY = linkPreviewAbove ? textY + currentMessageObject.textHeight(transitionParams) + dp(10) : linkPreviewY + linkPreviewHeight + dp(drawInstantView ? 46 : 0) + dp(linkPreviewHeight > 0 ? 4 : -8);
+        factCheckY = linkPreviewAbove ? textY + messageBodyHeight() + dp(10) : linkPreviewY + linkPreviewHeight + dp(drawInstantView ? 46 : 0) + dp(linkPreviewHeight > 0 ? 4 : -8);
         unmovedTextX = textX;
-        if (currentMessageObject.textXOffset != 0 && replyNameLayout != null) {
+        if (hsfCard == null && currentMessageObject.textXOffset != 0 && replyNameLayout != null) {
             int diff = backgroundWidth - dp(31) - currentMessageObject.textWidth;
             if (!hasNewLineForTime) {
                 diff -= timeWidth + dp(4 + (currentMessageObject.isOutOwner() ? 20 : 0));
@@ -14681,6 +14812,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         float textY = this.textY;
         if (transitionParams.animateTextY) {
             textY = transitionParams.animateFromTextY * (1f - transitionParams.animateChangeProgress) + this.textY * transitionParams.animateChangeProgress;
+        }
+        if (hsfCard != null) {
+            if (isShowingHsf(hsfCard.source)) {
+                hsfCard.draw(canvas, textX, Math.round(textY), getPaddingTop(), currentMessageObject.isOutOwner(), resourcesProvider);
+            }
+            return;
         }
         if (transitionParams.animateChangeProgress != 1.0f && transitionParams.animateMessageText) {
             canvas.save();
@@ -14757,6 +14894,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public void drawMessageText(float textX, float textY, Canvas canvas, ArrayList<MessageObject.TextLayoutBlock> textLayoutBlocks, float rtlOffset, boolean origin, float alpha, boolean drawAllBlocks, boolean drawOnlyText, boolean caption, boolean explanation) {
+        if (hsfCard != null && !caption && !explanation) return;
         if (textLayoutBlocks == null || textLayoutBlocks.isEmpty() || alpha == 0) {
             return;
         }
@@ -16399,8 +16537,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public void onProvideStructure(ViewStructure structure) {
         super.onProvideStructure(structure);
         if (allowAssistant && Build.VERSION.SDK_INT >= 23) {
-            if (currentMessageObject != null && currentMessageObject.messageText != null && currentMessageObject.messageText.length() > 0) {
-                structure.setText(currentMessageObject.messageText);
+            if (hiddenHsfBody()) return;
+            if (currentMessageObject != null && !TextUtils.isEmpty(messageBodyText())) {
+                structure.setText(messageBodyText());
             } else if (currentMessageObject != null && currentMessageObject.caption != null && currentMessageObject.caption.length() > 0) {
                 structure.setText(currentMessageObject.caption);
             }
@@ -18462,6 +18601,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             hgramPostChecked = true;
         }
         boolean collapsed = isHgramDuplicateCollapsed();
+        if (hsfCard != null) hsfCard.source.setFeedCollapsed(collapsed);
         if (collapsed != hgramDuplicateMeasured && !hgramMeasureRequestPending) {
             hgramMeasureRequestPending = true;
             post(() -> {
@@ -19496,6 +19636,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     }
                 }
             }
+            if (hsfCard != null && !isCompactIn() && isShowingHsf(hsfCard.source)) {
+                hsfCard.drawBackground(canvas, currentBackgroundDrawable, alphaInternal * (1f - currentSelectedBackgroundAlpha * .6f));
+            }
         }
         if (currentMessageObject != null && currentMessageObject.isRoundVideo()) {
             currentBackgroundDrawable.setRoundingRadius(0);
@@ -20151,7 +20294,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private void drawAnimatedEmojiMessageText(Canvas canvas, float alpha) {
-        if (currentMessageObject == null || currentMessageObject.isSponsored()) {
+        if (hsfCard != null || currentMessageObject == null || currentMessageObject.isSponsored()) {
             return;
         }
         float textY = this.textY;
@@ -25067,6 +25210,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     @Override
     public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (action == HGRAM_ACTION_HSF && hsfCard != null && hsfCard.interactive()) {
+            playHsf();
+            return true;
+        }
         if (action == AccessibilityNodeInfo.ACTION_CLICK && isHgramDuplicateCollapsed()) {
             if (!HgramConfig.isAntiPeekActive()) {
                 expandHgramDuplicatePost();
@@ -25124,7 +25271,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 delegate.didPressSummarize(this, drawSummaryReply);
             }
         } else if (action == R.id.acc_action_copy_code) {
-            if (delegate != null && currentMessageObject.textLayoutBlocks != null) {
+            if (hsfCard == null && delegate != null && currentMessageObject.textLayoutBlocks != null) {
                 for (MessageObject.TextLayoutBlock block : currentMessageObject.textLayoutBlocks) {
                     if (block.hasCodeCopyButton) {
                         delegate.didPressCodeCopy(this, block);
@@ -25212,6 +25359,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         if (xyz.nextalone.nagram.hgram.HgramConfig.isAntiPeekActive()) {
             info.setContentDescription(LocaleController.getString(R.string.HgramAntiPeekHidden));
+        }
+        if (hsfCard != null && hsfCard.interactive() && isShowingHsf(hsfCard.source)) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                    HGRAM_ACTION_HSF, LocaleController.getString(hsfCard.wrapped() ? R.string.HsfOpenGift : R.string.HsfPlayEffect)));
         }
         if (hgramShortChain != null && hgramShortToggle != null
                 && currentMessageObject != null
@@ -25882,7 +26033,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             compactScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         }
         float right = getCompactLeft();
-        if (currentMessageObject.textLayoutBlocks != null && !currentMessageObject.textLayoutBlocks.isEmpty()) {
+        if (hsfCard != null) {
+            right = Math.max(right, textX + hsfCard.width());
+        } else if (currentMessageObject.textLayoutBlocks != null && !currentMessageObject.textLayoutBlocks.isEmpty()) {
             right = Math.max(right, textX + currentMessageObject.textWidth);
         }
         if (captionLayout != null) {

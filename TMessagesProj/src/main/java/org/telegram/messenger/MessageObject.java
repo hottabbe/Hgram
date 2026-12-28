@@ -56,6 +56,8 @@ import xyz.nextalone.nagram.helper.MessageHelper;
 import xyz.nextalone.nagram.hgram.HgramAlbumLayout;
 import xyz.nextalone.nagram.hgram.HgramParallaxAlbum;
 import xyz.nextalone.nagram.hgram.HgramConfig;
+import xyz.nextalone.nagram.hgram.hsf.HsfEngine;
+import xyz.nextalone.nagram.hgram.hsf.HsfMessage;
 import xyz.nextalone.nagram.ui.syntaxhighlight.SyntaxHighlight;
 
 import org.telegram.PhoneFormat.PhoneFormat;
@@ -206,6 +208,26 @@ public class MessageObject {
     public boolean localEdit;
     public StoriesController.StoriesList parentStoriesList;
     public TLRPC.Message messageOwner;
+    private HsfMessage hsfMessage;
+
+    private boolean allowsHsf() {
+        return type == TYPE_TEXT && messageOwner != null && localType == 0 && !scheduled && !preview && !previewForward
+                && !sendPreview && !isRepostPreview && !isBotPendingDraft && !translated && !isRestrictedMessage && !isSponsored()
+                && !isHgramDeleted && !deleted && eventId == 0 && !isEphemeral()
+                && !DialogObject.isEncryptedDialog(getDialogId()) && !isSensitive();
+    }
+
+    /** Called when preparing regular chat rows, never from forwarding, storage or draw. */
+    public HsfMessage resolveHsf(HsfEngine engine) {
+        hsfMessage = HsfMessage.candidate(messageOwner) && allowsHsf()
+                ? HsfMessage.resolve(engine, hsfMessage, currentAccount, getDialogId(), messageOwner) : null;
+        return hsfMessage != null && hsfMessage.valid() ? hsfMessage : null;
+    }
+
+    public boolean isCurrentHsf(HsfMessage source) {
+        return source != null && source == hsfMessage && allowsHsf() && source.matches(currentAccount, getDialogId(), messageOwner);
+    }
+
     public TL_stories.StoryItem storyItem;
     public StoriesController.UploadingStory uploadingStory;
     public TLRPC.Document emojiAnimatedSticker;

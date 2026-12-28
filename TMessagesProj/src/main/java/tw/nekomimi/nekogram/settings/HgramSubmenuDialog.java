@@ -18,6 +18,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Switch;
 
@@ -289,6 +290,25 @@ public final class HgramSubmenuDialog {
             row.setOnClickListener(v -> {
                 if (action != null) action.run();
                 if (holder[0] != null) holder[0].dismiss();
+            });
+            items.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            return this;
+        }
+
+        public Builder actionRow(int icon, CharSequence label, CharSequence description, Runnable action) {
+            TextCell row = new TextCell(context, 20, true, false, resourcesProvider);
+            row.heightDp = 60;
+            row.setTextAndIcon(label, icon, false);
+            row.setSubtitle(description);
+            row.setColors(Theme.key_dialogButton, Theme.key_dialogTextBlack);
+            row.setBackground(Theme.createSelectorDrawable(
+                    Theme.getColor(Theme.key_listSelector, resourcesProvider)));
+            row.setFocusable(true);
+            final AlertDialog[] holder = new AlertDialog[1];
+            optionDialogs.add(holder);
+            row.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                action.run();
             });
             items.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             return this;

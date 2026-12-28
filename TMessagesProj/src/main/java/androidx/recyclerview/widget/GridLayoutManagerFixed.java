@@ -62,7 +62,9 @@ public class GridLayoutManagerFixed extends GridLayoutManager {
             for (int i = childCount - 1; i >= 0; i--) {
                 View child = getChildAt(i);
                 final RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) child.getLayoutParams();
-                if (child.getBottom() + params.bottomMargin > scrollingOffset
+                // A positive bottom decoration can still be on screen (e.g. drawing space).
+                // Preserve the existing raw edge for overlapping album rows with negative insets.
+                if (Math.max(child.getBottom(), getDecoratedBottom(child)) + params.bottomMargin > scrollingOffset
                         || child.getTop() + child.getHeight() > scrollingOffset) {
                     // stop here
                     recycleChildren(recycler, childCount - 1, i);
@@ -73,7 +75,7 @@ public class GridLayoutManagerFixed extends GridLayoutManager {
             for (int i = 0; i < childCount; i++) {
                 View child = getChildAt(i);
                 final RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) child.getLayoutParams();
-                if (child.getBottom() + params.bottomMargin > scrollingOffset
+                if (Math.max(child.getBottom(), getDecoratedBottom(child)) + params.bottomMargin > scrollingOffset
                         || child.getTop() + child.getHeight() > scrollingOffset) {
                     // stop here
                     recycleChildren(recycler, 0, i);

@@ -439,6 +439,13 @@ import xyz.nextalone.nagram.hgram.HgramShortChainExpansion;
 import xyz.nextalone.nagram.hgram.HgramShortMergeState;
 import xyz.nextalone.nagram.hgram.HgramShortMessageMerger;
 import xyz.nextalone.nagram.hgram.HgramSummarizer;
+import xyz.nextalone.nagram.hgram.hsf.ChatDrawing;
+import xyz.nextalone.nagram.hgram.hsf.ChatDrawingEditor;
+import xyz.nextalone.nagram.hgram.hsf.ChatDrawingLayer;
+import xyz.nextalone.nagram.hgram.hsf.HsfDraft;
+import xyz.nextalone.nagram.hgram.hsf.HsfEngine;
+import xyz.nextalone.nagram.hgram.hsf.HsfMessage;
+import xyz.nextalone.nagram.hgram.hsf.HsfPlayback;
 
 @SuppressWarnings("unchecked")
 public class ChatActivity extends BaseFragment implements
@@ -973,6 +980,12 @@ public class ChatActivity extends BaseFragment implements
     private int editingMessageObjectReqId;
     public MessageObject editingMessageObject;
     private boolean paused = true;
+    private final HsfPlayback hsfPlayback = new HsfPlayback();
+    private final HsfMessage.Gifts hsfGifts = new HsfMessage.Gifts();
+    private ChatDrawingLayer hsfDrawings;
+    private ChatDrawingEditor hsfEditor;
+    private int hsfListAccessibility, hsfInputAccessibility;
+    private float hsfInputAlpha;
     private boolean pausedOnLastMessage;
     private boolean wasPaused;
     boolean firstOpen = true;
@@ -3738,6 +3751,10 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        hsfPlayback.stop();
+        hsfGifts.clear();
+        if (chatActivityEnterView != null) chatActivityEnterView.cancelHsfDrawing();
+        hsfDrawings = null;
         AndroidUtilities.cancelRunOnUIThread(addToChatsOfferEnd); // [NEWS-ADD-CHATS]
         if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
         TranscribeButton.stopLocal(dialog_id); // [DICTATION] on-device transcriptions of this chat's voice messages
@@ -4017,6 +4034,8 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public View createView(Context context) {
+        if (chatActivityEnterView != null) chatActivityEnterView.cancelHsfDrawing();
+        hsfDrawings = null;
         Timer t = Timer.create("ChatActivity.createView");
 
         final GlassEngine glassEngine = getGlassEngine();
@@ -4186,6 +4205,10 @@ public class ChatActivity extends BaseFragment implements
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(final int id) {
+                if (hsfEditor != null) {
+                    if (id == -1) chatActivityEnterView.cancelHsfDrawing();
+                    return;
+                }
                 // the chat's menu is also opened from the sidebar: what it does is in the chat
                 if (id != chat_menu_options && id != chat_menu_topics_panel && id != -1 && topicsPanel != null && topicsPanel.isOpen()) {
                     topicsPanel.close();
@@ -5322,6 +5345,12 @@ public class ChatActivity extends BaseFragment implements
             }
 
             @Override
+            protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                super.onSizeChanged(w, h, oldw, oldh);
+                if (oldw != w && hsfDrawings != null && this == chatListView) hsfDrawings.widthChanged();
+            }
+
+            @Override
             protected void onLayout(boolean changed, int l, int t, int r, int b) {
                 if (newsPreviewNeedScroll && newsPreviewShown && getMeasuredHeight() > 0 && getPaddingTop() <= 0) {
                     // [NEWS] The top padding is otherwise first set at the first draw: the post opened from News would show
@@ -6289,6 +6318,18 @@ public class ChatActivity extends BaseFragment implements
                     drawChatForegroundElements(canvas);
                 }
                 canvas.restore();
+                if (hsfDrawings != null && this == chatListView && pullingDownOffset == 0) {
+                    int bottomInset = blurredViewBottomOffset + (int) windowInsetsStateHolder.getAnimatedMaxBottomInset()
+                            + (int) getTopicTabsSideSize(TopicsTabsView.Position.BOTTOM)
+                            + (hsfEditor == null ? (int) inputIslandHeightCurrent + dp(9) : dp(55));
+                    hsfDrawings.draw(canvas, (int) chatListViewPaddingTop, getHeight() - bottomInset);
+                    if (hsfPlayback.active() && hsfPlayback.draw(canvas, getWidth(), (int) chatListViewPaddingTop,
+                            getHeight() - Math.max(getPaddingBottom(), bottomInset), SystemClock.uptimeMillis())) {
+                        postInvalidateOnAnimation();
+                    }
+                } else if (this == chatListView && hsfPlayback.active()) {
+                    hsfPlayback.stop();
+                }
             }
 
             protected void drawChatForegroundElements(Canvas canvas, RectF position) {
@@ -7175,6 +7216,7 @@ public class ChatActivity extends BaseFragment implements
         chatListView.setTag(1);
         chatListView.setVerticalScrollBarEnabled(!SharedConfig.chatBlurEnabled());
         chatListView.setAdapter(chatAdapter = new ChatActivityAdapter(context));
+        hsfDrawings = new ChatDrawingLayer(chatListView, this::drawingActive, this::drawingHidden);
         chatListView.setClipToPadding(false);
         if (ChatObject.isMonoForum(currentChat) || ChatObject.areTabsEnabled(currentChat)) {
             chatListView.setClipChildren(false);
@@ -7489,7 +7531,9 @@ public class ChatActivity extends BaseFragment implements
                 if (view instanceof ChatMessageCell) {
                     ChatMessageCell cell = (ChatMessageCell) view;
                     MessageObject.GroupedMessages group = cell.getCurrentMessagesGroup();
-                    if (group != null) {
+                    if (group == null && hsfDrawings != null) {
+                        outRect.bottom = hsfDrawings.spaceBelow(cell);
+                    } else if (group != null) {
                         MessageObject.GroupedMessagePosition position = cell.getCurrentPosition();
                         if (position != null && position.siblingHeights != null) {
                             float maxHeight = Math.max(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y) * 0.5f;
@@ -8081,6 +8125,11 @@ public class ChatActivity extends BaseFragment implements
                 chatActivityEnterView.replaceWithText(start, len, mentionContainer.getAdapter().getHashtagHint() + " ", false);
                 return;
             }
+            if ((object instanceof QuickRepliesController.QuickReply || object instanceof TLRPC.TL_document
+                    || object instanceof TLRPC.BotInlineResult || object instanceof TLRPC.TL_inlineBotSwitchPM
+                    || object instanceof MentionsAdapter.EphemeralCommand
+                    || object instanceof String && mentionContainer.getAdapter().isBotCommands())
+                    && chatActivityEnterView.blockHsfConflict()) return;
             if (object instanceof QuickRepliesController.QuickReply) {
                 if (!getUserConfig().isPremium()) {
                     showDialog(new PremiumFeatureBottomSheet(this, getContext(), currentAccount, true, PremiumPreviewFragment.PREMIUM_FEATURE_BUSINESS_QUICK_REPLIES, false, null));
@@ -8272,6 +8321,7 @@ public class ChatActivity extends BaseFragment implements
             Object object = mentionContainer.getAdapter().getItem(position);
             int start = mentionContainer.getAdapter().getResultStartPosition();
             int len = mentionContainer.getAdapter().getResultLength();
+            if (mentionContainer.getAdapter().isBotCommands() && chatActivityEnterView.blockHsfConflict()) return true;
             if (object instanceof MentionsAdapter.EphemeralCommand) {
                 MentionsAdapter.EphemeralCommand ephemeralCommand = (MentionsAdapter.EphemeralCommand) object;
                 if (mentionContainer.getAdapter().isBotCommands()) {
@@ -14119,7 +14169,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void sendBotInlineResult(TLRPC.BotInlineResult result, boolean notify, int scheduleDate, long stars) {
-        if (mentionContainer == null) {
+        if (mentionContainer == null || chatActivityEnterView == null || chatActivityEnterView.blockHsfConflict()) {
             return;
         }
         long uid = mentionContainer.getAdapter().getContextBotId();
@@ -14304,8 +14354,9 @@ public class ChatActivity extends BaseFragment implements
 
                 @Override
                 public void onDismissAnimationStart() {
+                    if (chatActivityEnterView != null) chatActivityEnterView.cancelHsfPicker();
                     final boolean sendingGrams = isGramSendDismissalInProgress();
-                    final boolean restoreKeyboard = getCurrentAttachLayout().shouldRestoreKeyboardOnDismiss();
+                    final boolean restoreKeyboard = hsfEditor == null && getCurrentAttachLayout().shouldRestoreKeyboardOnDismiss();
                     if (!restoreKeyboard) {
                         // Keep both dismissal callbacks from reopening the IME after sending grams.
                         openKeyboardOnAttachMenuClose = false;
@@ -14339,8 +14390,17 @@ public class ChatActivity extends BaseFragment implements
             chatAttachAlert.allowLivePhotos = true;
             chatAttachAlert.setDelegate(new ChatAttachAlert.ChatAttachViewDelegate() {
                 @Override
+                public boolean canAttachHsf() {
+                    return supportsHsf() && chatActivityEnterView != null && !chatActivityEnterView.isEditingMessage();
+                }
+
+                @Override
                 public void didPressedButton(int button, boolean arg, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long effectId, boolean invertMedia, boolean forceDocument, long payStars) {
                     if (getParentActivity() == null || chatAttachAlert == null) {
+                        return;
+                    }
+                    if (button == ChatAttachAlert.BUTTON_HSF) {
+                        if (canAttachHsf()) chatActivityEnterView.openHsfPicker(chatAttachAlert);
                         return;
                     }
                     final boolean isStickerMode = chatAttachAlert.isStickerMode;
@@ -15441,6 +15501,7 @@ public class ChatActivity extends BaseFragment implements
         if (getParentActivity() == null || chatActivityEnterView != null && !TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer())) {
             return;
         }
+        if (chatActivityEnterView != null && chatActivityEnterView.blockHsfConflict()) return;
 
         final boolean isEphemeralMessage = chatActivityEnterView != null && chatActivityEnterView.isEphemeralMessageVisible();
 
@@ -19800,6 +19861,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (hsfEditor != null) return super.dispatchTouchEvent(ev);
             if (messageMetricsView != null) {
                 messageMetricsView.setIsUserActive();
             }
@@ -20664,6 +20726,7 @@ public class ChatActivity extends BaseFragment implements
 
         private boolean isFullSizeIgnoreInsetsChild(View child) {
             return child != null && (child == backgroundView
+                || child == hsfEditor
                 || child == blurredView || child == searchViewPager
                 || child == fireworksOverlay || child == chatActivityFadeView
                 || child == messagesSearchListContainer
@@ -20821,6 +20884,12 @@ public class ChatActivity extends BaseFragment implements
                     continue;
                 }
                 if (isFullSizeIgnoreInsetsChild(child)) {
+                    if (child == hsfEditor) {
+                        child.setPadding(insetSystemLeft + dp(6) + (int) getTopicTabsSideSize(TopicsTabsView.Position.LEFT),
+                                Math.max(actionBar.getMeasuredHeight(), (int) chatListViewPaddingTop - blurredViewTopOffset) + dp(6),
+                                insetSystemRight + dp(6), windowInsetsStateHolder.getCurrentMaxBottomInset()
+                                        + (int) getTopicTabsSideSize(TopicsTabsView.Position.BOTTOM) + dp(7));
+                    }
                     int contentWidthSpec = View.MeasureSpec.makeMeasureSpec(allWidth, View.MeasureSpec.EXACTLY);
                     int contentHeightSpec = View.MeasureSpec.makeMeasureSpec(allHeight, View.MeasureSpec.EXACTLY);
                     child.measure(contentWidthSpec, contentHeightSpec);
@@ -24652,6 +24721,9 @@ public class ChatActivity extends BaseFragment implements
         } else if (id == NotificationCenter.updateInterfaces) {
             int updateMask = (Integer) args[0];
             updateAntiPeekMenuItem();
+            if (HgramConfig.isAntiPeekActive()) hsfPlayback.stop();
+            if (hsfEditor != null && HgramConfig.isAntiPeekActive()) hsfEditor.interruptStroke();
+            syncHsfDrawings();
             updateHgramShortMergeState();
             if ((updateMask & MessagesController.UPDATE_MASK_NAME) != 0 || (updateMask & MessagesController.UPDATE_MASK_CHAT_NAME) != 0 || (updateMask & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0) {
                 if (currentChat != null) {
@@ -30160,6 +30232,7 @@ public class ChatActivity extends BaseFragment implements
     public void onBecomeFullyVisible() {
         isFullyVisible = true;
         super.onBecomeFullyVisible();
+        syncHsfDrawings();
         if (showCloseChatDialogLater) {
             showDialog(closeChatDialog);
         }
@@ -30304,6 +30377,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onBecomeFullyHidden() {
+        hsfPlayback.stop();
         hideTagSelector();
         if (!getMessagesController().premiumFeaturesBlocked() && getMessagesController().transcribeAudioTrialWeeklyNumber <= 0 && !getMessagesController().didPressTranscribeButtonEnough() && !getUserConfig().isPremium() && messages != null) {
             for (int i = 0; i < messages.size(); ++i) {
@@ -30314,6 +30388,7 @@ public class ChatActivity extends BaseFragment implements
             }
         }
         isFullyVisible = false;
+        syncHsfDrawings();
         hideUndoViews();
         TranscribeButton.resetVideoTranscriptionsOpen();
 
@@ -33132,6 +33207,7 @@ public class ChatActivity extends BaseFragment implements
         }
 
         paused = false;
+        syncHsfDrawings();
         pausedOnLastMessage = false;
         checkScrollForLoad(false);
         if (wasPaused) {
@@ -33253,6 +33329,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onPause() {
+        hsfPlayback.stop();
         if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
         org.telegram.messenger.FeedReports.pendingLink.left(); // a link cancelled here sends nothing later
         super.onPause();
@@ -33281,6 +33358,8 @@ public class ChatActivity extends BaseFragment implements
         }
         MediaController.getInstance().stopRaiseToEarSensors(this, true, !keepVoiceRecording);
         paused = true;
+        if (hsfEditor != null) hsfEditor.interruptStroke();
+        syncHsfDrawings();
         wasPaused = true;
         if (chatMode == 0) {
             getNotificationsController().setOpenedDialogId(0, 0);
@@ -33519,7 +33598,9 @@ public class ChatActivity extends BaseFragment implements
     private TLRPC.DraftMessage pausedDraft;
     private boolean pausedDraftSaved;
     public void applyDraftMaybe(boolean canClear, boolean forceSet) {
-        if (chatActivityEnterView == null || chatMode != 0 && chatMode != MODE_SUGGESTIONS && (chatMode != MODE_SAVED || getUserConfig().getClientUserId() != getSavedDialogId())) {
+        if (chatActivityEnterView == null) return;
+        chatActivityEnterView.checkHsfDestination();
+        if (chatMode != 0 && chatMode != MODE_SUGGESTIONS && (chatMode != MODE_SAVED || getUserConfig().getClientUserId() != getSavedDialogId())) {
             return;
         }
         if (chatMode == MODE_SUGGESTIONS && (!ChatObject.isMonoForum(currentChat) || threadMessageId == 0 && ChatObject.canManageMonoForum(currentAccount, currentChat))) {
@@ -36580,6 +36661,7 @@ public class ChatActivity extends BaseFragment implements
         if (messageObject == null || getParentActivity() == null) {
             return;
         }
+        if (chatActivityEnterView != null && chatActivityEnterView.blockHsfConflict()) return;
         if (selectionReactionsOverlay != null && selectionReactionsOverlay.isVisible()) {
             selectionReactionsOverlay.setHiddenByScroll(true);
         }
@@ -38359,6 +38441,10 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public boolean onBackPressed(boolean invoked) {
+        if (hsfEditor != null) {
+            if (invoked) chatActivityEnterView.cancelHsfDrawing();
+            return false;
+        }
         if (chatActivityEnterView != null && (invoked ? chatActivityEnterView.closeVoiceLangMenu() : chatActivityEnterView.hasVoiceLangMenu())) return false; // [LANG-MENU-BACK]
         // the chat's menu is opened over the topics panel: it closes first
         if (actionBar != null && actionBar.getOpenMenuOverlay() != null) {
@@ -38642,6 +38728,7 @@ public class ChatActivity extends BaseFragment implements
         if (chatListView == null) {
             return;
         }
+        syncHsfDrawings();
         int lastVisibleItem = RecyclerView.NO_POSITION;
         int top = 0;
         if (!wasManualScroll && unreadMessageObject != null) {
@@ -39215,6 +39302,82 @@ public class ChatActivity extends BaseFragment implements
 
     public boolean isSecretChat() {
         return currentEncryptedChat != null;
+    }
+
+    public boolean supportsHsf() {
+        return chatMode == MODE_DEFAULT && dialog_id != 0 && !isSecretChat() && !DialogObject.isEncryptedDialog(dialog_id)
+                && !isInPreviewMode() && !isReport() && !isInBotForumMode() && !ChatObject.isMonoForum(currentChat);
+    }
+
+    private boolean canRenderHsf(MessageObject message) {
+        return !HsfEngine.INSTALLED.modules.isEmpty() && supportsHsf()
+                && message.currentAccount == currentAccount && message.getDialogId() == dialog_id;
+    }
+
+    private boolean drawingActive(int account, long dialog, long thread) {
+        return account == currentAccount && dialog == dialog_id && thread == threadMessageId
+                && supportsHsf() && !newsPreviewShown && !isForumInViewAsMessagesMode() && !paused && isFullyVisible
+                && !isFinishing() && isLastFragment() && chatListView != null && chatAdapter != null
+                && !chatAdapter.isFrozen && !chatAdapter.isFiltered && chatListView.getAdapter() == chatAdapter;
+    }
+
+    private boolean drawingHidden(MessageObject message) {
+        return chatAdapter == null || chatAdapter.isHgramOtherHidden(message)
+                || HgramChatFilterController.getInstance().isFilteredCached(message, null, dialog_id, true, true);
+    }
+
+    private void syncHsfDrawings() {
+        if (hsfDrawings == null || chatAdapter == null) return;
+        if (hsfEditor != null) chatActivityEnterView.checkHsfDestination();
+        hsfDrawings.sync(currentAccount, dialog_id, threadMessageId, isTopic, chatAdapter.getMessages());
+    }
+
+    public boolean openHsfDrawing(ChatAttachAlert sheet, HsfDraft draft) {
+        if (sheet != chatAttachAlert || sheet.isDismissed() || hsfDrawings == null || hsfEditor != null
+                || !drawingActive(currentAccount, dialog_id, threadMessageId) || HgramConfig.isAntiPeekActive()
+                || actionBar.isActionModeShowed() || textSelectionHelper.isInSelectionMode()) return false;
+        hsfPlayback.stop();
+        syncHsfDrawings();
+        chatListView.stopScroll();
+        chatListView.cancelClickRunnables(false);
+        openKeyboardOnAttachMenuClose = false;
+        final ChatActivityEnterView composer = chatActivityEnterView;
+        hsfEditor = new ChatDrawingEditor(getContext(), themeDelegate, hsfDrawings, new ChatDrawingEditor.Delegate() {
+            @Override public void cancel() {
+                composer.cancelHsfDrawing();
+            }
+
+            @Override public void send(MessageObject target, ChatDrawing.Drawing drawing) {
+                if (composer == chatActivityEnterView && hsfEditor != null) {
+                    composer.sendHsfDrawing(draft, target, drawing);
+                }
+            }
+        });
+        hsfInputAlpha = chatInputViewsContainer.getAlpha();
+        hsfInputAccessibility = chatInputViewsContainer.getImportantForAccessibility();
+        hsfListAccessibility = chatListView.getImportantForAccessibility();
+        // Keep normal draft/layout bookkeeping live. Only the editor receives input.
+        chatInputViewsContainer.setAlpha(0f);
+        chatInputViewsContainer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        chatListView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        contentView.addView(hsfEditor, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        composer.hidePopup(false, false, false);
+        composer.closeKeyboard();
+        composer.getEditField().clearFocus();
+        hsfEditor.requestFocus();
+        sheet.dismiss();
+        return true;
+    }
+
+    public void closeHsfDrawing() {
+        if (hsfEditor == null) return;
+        hsfEditor.close();
+        contentView.removeView(hsfEditor);
+        hsfEditor = null;
+        chatInputViewsContainer.setAlpha(hsfInputAlpha);
+        chatInputViewsContainer.setImportantForAccessibility(hsfInputAccessibility);
+        chatListView.setImportantForAccessibility(hsfListAccessibility);
+        chatListView.invalidate();
     }
 
     public boolean isChannel() {
@@ -40670,6 +40833,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (hsfEditor != null) return false;
         if (chatMode == MODE_QUICK_REPLIES && (messages.isEmpty() || threadMessageId == 0)) {
             return false;
         }
@@ -40800,6 +40964,7 @@ public class ChatActivity extends BaseFragment implements
             if (isFinished || chatListView == null) {
                 return;
             }
+            syncHsfDrawings();
             final ArrayList<MessageObject> source = getMessages();
             final ArrayList<Integer> positions = new ArrayList<>();
             final int childCount = chatListView.getChildCount();
@@ -40954,6 +41119,8 @@ public class ChatActivity extends BaseFragment implements
                         && message.getGroupId() == 0
                         && HgramShortMessageMerger.canMergeText(owner, false,
                                 HgramConfig.getShortMergeMaxChars(), HgramConfig.getShortMergeMaxWords())
+                        // A collapsed chain draws raw text instead of the individual message bodies.
+                        && (!HsfMessage.candidate(owner) || !canRenderHsf(message) || message.resolveHsf(HsfEngine.INSTALLED) == null)
                         && (!ignoreBlocked || getMessagesController().blockePeers.indexOfKey(message.getFromChatId()) < 0)
                         // Hgram Privacy Hook: never merge a message that a cached filter decision hides.
                         && !HgramChatFilterController.getInstance().isFilteredCached(
@@ -41030,6 +41197,7 @@ public class ChatActivity extends BaseFragment implements
         }
 
         private void updateRowsInternal() {
+            syncHsfDrawings();
             rowCount = 0;
             final ArrayList<MessageObject> messages;
             if (isFrozen) {
@@ -42290,6 +42458,7 @@ public class ChatActivity extends BaseFragment implements
                 messageCell.isSideMenuEnabled = isSideMenuEnabled();
                 messageCell.sideMenuAlpha = getSideMenuAlpha();
                 messageCell.sideMenuWidth = getSideMenuWidth();
+                messageCell.refreshHsf();
                 messageCell.showHintButton(true, false, -1);
                 if (hintMessageObject != null && hintMessageObject.equals(message)) {
                     messageCell.showHintButton(false, false, hintMessageType);
@@ -42485,6 +42654,7 @@ public class ChatActivity extends BaseFragment implements
 
         public View updateRowWithMessageObject(MessageObject messageObject, boolean allowInPlace, boolean replace) {
             if (allowInPlace) {
+                syncHsfDrawings();
                 int count = chatListView.getChildCount();
                 for (int a = 0; a < count; a++) {
                     View child = chatListView.getChildAt(a);
@@ -43275,6 +43445,44 @@ public class ChatActivity extends BaseFragment implements
         public void didPressEffect(ChatMessageCell cell) {
             emojiAnimationsOverlay.onTapItem(cell, ChatActivity.this, true);
             chatListView.cancelClickRunnables(false);
+        }
+
+        @Override
+        public HsfEngine getHsfEngine(ChatMessageCell cell, MessageObject message) {
+            return cell.isBoundToChatList(chatListView) && canRenderHsf(message)
+                    ? HsfEngine.INSTALLED : null;
+        }
+
+        @Override
+        public boolean isHsfGiftOpen(HsfMessage source) {
+            return hsfGifts.isOpen(source);
+        }
+
+        private boolean canPlayHsf(ChatMessageCell cell, HsfMessage source, long thread) {
+            return !paused && isFullyVisible && isLastFragment() && !isFinishing() && hsfEditor == null
+                    && thread == threadMessageId && cell.isShowingHsf(source) && canPerformActions()
+                    && cell.isShown() && cell.hasWindowFocus() && cell.getAlpha() > 0
+                    && chatListView.getChildAdapterPosition(cell) != RecyclerView.NO_POSITION
+                    && cell.getY() + cell.getHeight() > chatListViewPaddingTop
+                    && cell.getY() < chatListView.getHeight() - chatListView.getPaddingBottom();
+        }
+
+        @Override
+        public void didPressHsf(ChatMessageCell cell, HsfMessage source) {
+            long thread = threadMessageId;
+            if (!canPlayHsf(cell, source, thread)) return;
+            chatListView.cancelClickRunnables(false);
+            // Opening a gift is a content action and must work with all animations disabled.
+            if (hsfGifts.open(source)) cell.refreshHsf();
+            if (hsfPlayback.start(source, () -> canPlayHsf(cell, source, thread) && HsfPlayback.motionEnabled(),
+                    cell::onHsfFrame, SystemClock.uptimeMillis())) {
+                chatListView.invalidate();
+            }
+        }
+
+        @Override
+        public void didHideHsf(HsfMessage source) {
+            hsfPlayback.stop(source);
         }
 
         @Override

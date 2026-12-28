@@ -226,6 +226,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
     public static final int LAYOUT_TYPE_LINK = 15;
     public static final int LAYOUT_TYPE_RICH = 16;
     public static final int LAYOUT_TYPE_MONEY = 17;
+    public static final int BUTTON_HSF = 18;
 
     private static final int ANIMATOR_ID_CAPTION_ABOVE = 0;
     private static final int ANIMATOR_ID_CAPTION_VISIBLE = 1;
@@ -762,6 +763,8 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
     }
 
     public interface ChatAttachViewDelegate {
+        default boolean canAttachHsf() { return false; }
+
         default boolean selectItemOnClicking() {
             return false;
         }
@@ -8442,6 +8445,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
         private int emojiButton;
         private int linksButton;
         private int richButton;
+        private int hsfButton;
         private int buttonsCount;
 
         public ButtonsAdapter(Context context) {
@@ -8477,6 +8481,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
             if (position == linksButton) return getString(R.string.ChatLink);
             if (position == emojiButton) return getString(R.string.ChatEmoji);
             if (position == richButton) return getString(R.string.AttachArticle);
+            if (position == hsfButton) return getString(R.string.HsfAttach);
             return "";
         }
 
@@ -8588,6 +8593,9 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                     } else if (position == emojiButton) {
                         attachButton.setTextAndIcon(LAYOUT_TYPE_EMOJI, getString(R.string.ChatEmoji), GlassTabView.TabAnimation.EMOJI);
                         attachButton.setTag(LAYOUT_TYPE_EMOJI);
+                    } else if (position == hsfButton) {
+                        attachButton.setTextAndIcon(BUTTON_HSF, getString(R.string.HsfAttach), GlassTabView.TabAnimation.COLORS);
+                        attachButton.setTag(BUTTON_HSF);
                     } else if (position == richButton) {
                         attachButton.setTextAndIcon(LAYOUT_TYPE_RICH, getString(R.string.AttachArticle), GlassTabView.TabAnimation.ARTICLE);
                         attachButton.setTag(LAYOUT_TYPE_RICH);
@@ -8658,6 +8666,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
             stickerButton = -1;
             linksButton = -1;
             richButton = -1;
+            hsfButton = -1;
             emojiButton = -1;
             attachBotsStartRow = -1;
             attachBotsEndRow = -1;
@@ -8720,6 +8729,10 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                 }
                 if (plainTextEnabled && MessagesController.getInstance(currentAccount).richEditorAvailable()) {
                     richButton = buttonsCount++;
+                }
+                if (plainTextEnabled && !restrictEphemeralMessageTypes && !isStickerMode && !isPhotoPicker
+                        && delegate != null && delegate.canAttachHsf()) {
+                    hsfButton = buttonsCount++;
                 }
 
                 if (pollsEnabled) {
