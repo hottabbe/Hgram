@@ -125,7 +125,8 @@ public class HgramSettingsSearchTest {
 
     @Test
     public void hapticQueriesFindMasterAndAllProfiles() {
-        for (String query : new String[]{"вибро", "вибра", "haptic", "сила", "длительность"}) {
+        for (String query : new String[]{"вибро", "вибра", "haptic", "сила", "длительность",
+                "трек", "пресет", "track", "preset", "haptics", "виброотдача"}) {
             assertTrue(query, HgramSettingsSearch.matches(
                     HgramSettingsSearch.ROW_HAPTIC_TOGGLE, query, ""));
             for (int i = 0; i < 15; i++) {

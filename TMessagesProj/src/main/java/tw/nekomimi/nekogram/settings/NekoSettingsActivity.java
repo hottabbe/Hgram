@@ -6,7 +6,9 @@ import static tw.nekomimi.nekogram.utils.UpdateUtil.channelUsernameTips;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.text.TextUtils;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
@@ -24,10 +26,10 @@ import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.CheckBoxCell;
 import org.telegram.ui.Cells.HeaderCell;
-import org.telegram.ui.Cells.TextCell;
-import org.telegram.ui.Cells.TextSettingsCell;
+import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.DocumentSelectActivity;
 
 import java.io.File;
@@ -54,6 +56,8 @@ import tw.nekomimi.nekogram.utils.GsonUtil;
 import tw.nekomimi.nekogram.utils.ShareUtil;
 import xyz.nextalone.nagram.NkmrConfig;
 import xyz.nextalone.nagram.helper.BackupFileHelper;
+import xyz.nextalone.nagram.helper.HomeBottomBarItemId;
+import xyz.nextalone.nagram.helper.HomeLayoutConfig;
 import xyz.nextalone.nagram.network.NetworkLogActivity;
 
 public class NekoSettingsActivity extends BaseNekoSettingsActivity {
@@ -73,6 +77,10 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
     private int debugRow;
     private int hgramRow;
     private int categories2Row;
+    private int accessRow;
+    private int accessEndRow;
+    private int advancedRow;
+    private int advancedEndRow;
 
     private int aboutRow;
     private int channelRow;
@@ -144,7 +152,7 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
             presentFragment(activity);
         } else if (position == resetSettingsRow) {
             AlertUtil.showConfirm(getParentActivity(),
-                    LocaleController.getString(R.string.ResetSettingsAlert),
+                    LocaleController.getString(R.string.NSettingsResetAlert),
                     R.drawable.msg_reset,
                     LocaleController.getString(R.string.Reset),
                     true,
@@ -175,31 +183,44 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     @Override
+    public void onResume() {
+        if ((passcodeRow == -1) != PasscodeHelper.isSettingsHidden()) updateRows();
+        super.onResume();
+    }
+
+    @Override
     protected void updateRows() {
         super.updateRows();
+        rowMapReverse.clear();
 
         categoriesRow = addRow("categories");
+        hgramRow = addRow("hgram");
         generalRow = addRow("general");
         homeLayoutRow = addRow("home_layout");
-        accountRow = addRow("account");
         chatRow = addRow("chat");
+        categories2Row = addRow();
+
+        accessRow = addRow("access");
+        accountRow = addRow("account");
         if (!PasscodeHelper.isSettingsHidden()) {
             passcodeRow = addRow("passcode");
         } else {
             passcodeRow = -1;
         }
+        accessEndRow = addRow();
+
+        advancedRow = addRow("advanced");
         experimentRow = addRow("experiment");
         debugRow = addRow("debug");
-        hgramRow = addRow("hgram");
-        categories2Row = addRow();
+        datacenterRow = addRow("datacenter");
+        networkLogRow = addRow("networkLog");
+        advancedEndRow = addRow();
 
         aboutRow = addRow("about");
         channelRow = addRow("channel");
         channelTipsRow = addRow("channelTips");
         sourceCodeRow = addRow("sourceCode");
         translationRow = addRow("translation");
-        datacenterRow = addRow("datacenter");
-        networkLogRow = addRow("networkLog");
         about2Row = addRow();
 
         settingsRow = addRow("settings");
@@ -209,85 +230,131 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
         settings2Row = addRow();
     }
 
+    private String homeTabs() {
+        ArrayList<String> labels = new ArrayList<>();
+        for (HomeBottomBarItemId item : HomeLayoutConfig.load().effectiveVisibleItems(
+                getMessagesController().newsFeedAllowed(), getMessagesController().callsTabShown())) {
+            int name = switch (item) {
+                case NEWS -> R.string.NewsTitle;
+                case CHATS -> R.string.MainTabsChats;
+                case CONTACTS -> R.string.MainTabsContacts;
+                case SETTINGS -> R.string.Settings;
+                case CALLS -> R.string.MainTabsCalls;
+                case PROFILE -> R.string.MainTabsProfile;
+            };
+            labels.add(LocaleController.getString(name));
+        }
+        return labels.isEmpty() ? LocaleController.getString(R.string.HomeLayoutEmptyBottom)
+                : TextUtils.join("  ·  ", labels);
+    }
+
     private class ListAdapter extends BaseListAdapter {
 
         public ListAdapter(Context context) {
             super(context);
         }
 
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
+            if (type == TYPE_SETTINGS) {
+                return new RecyclerListView.Holder(new SettingsItemCell(mContext, getResourceProvider(), false));
+            }
+            return super.onCreateViewHolder(parent, type);
+        }
+
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position, boolean partial, boolean divider) {
-            switch (holder.getItemViewType()) {
-                case TYPE_SETTINGS: {
-                    TextSettingsCell textCell = (TextSettingsCell) holder.itemView;
-                    if (position == channelRow) {
-                        textCell.setTextAndValue(LocaleController.getString(R.string.OfficialChannel), "@" + channelUsername, divider);
-                    } else if (position == channelTipsRow) {
-                        textCell.setTextAndValue(LocaleController.getString(R.string.TipsChannel), "@" + channelUsernameTips, divider);
-                    } else if (position == sourceCodeRow) {
-                        textCell.setText(LocaleController.getString(R.string.SourceCode), divider);
-                    } else if (position == translationRow) {
-                        textCell.setText(LocaleController.getString(R.string.TransSite), divider);
-                    } else if (position == datacenterRow) {
-                        textCell.setText(LocaleController.getString(R.string.DatacenterStatus), divider);
-                    } else if (position == networkLogRow) {
-                        textCell.setText(LocaleController.getString(R.string.NetworkLog), divider);
-                    } else if (position == importSettingsRow) {
-                        textCell.setText(LocaleController.getString(R.string.ImportSettings), divider);
-                    } else if (position == exportSettingsRow) {
-                        textCell.setText(LocaleController.getString(R.string.BackupSettings), divider);
-                    } else if (position == resetSettingsRow) {
-                        textCell.setText(LocaleController.getString(R.string.ResetSettings), divider);
-                    }
-                    break;
-                }
-                case TYPE_HEADER: {
-                    HeaderCell headerCell = (HeaderCell) holder.itemView;
-                    if (position == categoriesRow) {
-                        headerCell.setText(LocaleController.getString(R.string.Categories));
-                    } else if (position == aboutRow) {
-                        headerCell.setText(LocaleController.getString(R.string.About));
-                    } else if (position == settingsRow) {
-                        headerCell.setText(LocaleController.getString(R.string.N_Config));
-                    }
-                    break;
-                }
-                case TYPE_TEXT: {
-                    TextCell textCell = (TextCell) holder.itemView;
-                    if (position == generalRow) {
-                        textCell.setTextAndIcon(LocaleController.getString(R.string.General), R.drawable.msg_media, divider);
-                    } else if (position == homeLayoutRow) {
-                        textCell.setTextAndIcon(LocaleController.getString(R.string.HomeLayout), R.drawable.tabs_reorder, divider);
-                    } else if (position == accountRow) {
-                        textCell.setTextAndIcon(LocaleController.getString(R.string.Account), R.drawable.msg_contacts, divider);
-                    } else if (position == chatRow) {
-                        textCell.setTextAndIcon(LocaleController.getString(R.string.Chat), R.drawable.msg_discussion, divider);
-                    } else if (position == passcodeRow) {
-                        textCell.setTextAndIcon(LocaleController.getString(R.string.PasscodeNeko), R.drawable.msg_secret, divider);
-                    } else if (position == experimentRow) {
-                        textCell.setTextAndIcon(LocaleController.getString(R.string.Experiment), R.drawable.msg_fave, divider);
-                    } else if (position == debugRow) {
-                        textCell.setTextAndIcon(LocaleController.getString(R.string.DebugMenu), R.drawable.msg_info, divider);
-                    } else if (position == hgramRow) {
-                        textCell.setTextAndIcon(LocaleController.getString(R.string.HgramSettingsTitle), R.drawable.msg_fave, divider);
-                    }
-                    break;
-                }
+            if (holder.itemView instanceof HeaderCell header) {
+                int title = position == categoriesRow ? R.string.NSettingsPersonalization
+                        : position == accessRow ? R.string.NSettingsAccess
+                        : position == advancedRow ? R.string.NSettingsAdvanced
+                        : position == aboutRow ? R.string.About : R.string.NSettingsManage;
+                header.setText(LocaleController.getString(title));
+                return;
             }
+            SettingsItemCell cell = (SettingsItemCell) holder.itemView;
+            int title;
+            int icon;
+            int color = Theme.key_avatar_backgroundBlue;
+            String subtitle = null;
+            if (position == hgramRow) {
+                title = R.string.HgramSettingsTitle;
+                icon = R.drawable.settings_gram_24;
+                subtitle = LocaleController.getString(R.string.NSettingsHgramInfo);
+            } else if (position == generalRow) {
+                title = R.string.General;
+                icon = R.drawable.msg_settings;
+                color = Theme.key_avatar_backgroundViolet;
+                subtitle = LocaleController.getString(R.string.NSettingsGeneralInfo);
+            } else if (position == homeLayoutRow) {
+                title = R.string.HomeLayout;
+                icon = R.drawable.msg_home;
+                color = Theme.key_avatar_backgroundGreen;
+                subtitle = homeTabs();
+            } else if (position == chatRow) {
+                title = R.string.Chat;
+                icon = R.drawable.msg_discussion;
+                color = Theme.key_avatar_backgroundOrange;
+                subtitle = LocaleController.getString(R.string.NSettingsChatInfo);
+            } else if (position == accountRow) {
+                title = R.string.Account;
+                icon = R.drawable.msg_contact;
+                subtitle = LocaleController.getString(R.string.DeleteAccount);
+            } else if (position == passcodeRow) {
+                title = R.string.PasscodeNeko;
+                icon = R.drawable.msg_secret;
+                color = Theme.key_avatar_backgroundGreen;
+            } else if (position == experimentRow) {
+                title = R.string.Experiment;
+                icon = R.drawable.msg_fave;
+                color = Theme.key_avatar_backgroundViolet;
+            } else if (position == debugRow) {
+                title = R.string.DebugMenu;
+                icon = R.drawable.msg_info;
+                color = Theme.key_avatar_backgroundOrange;
+            } else if (position == datacenterRow) {
+                title = R.string.DatacenterStatus;
+                icon = R.drawable.msg_stats;
+            } else if (position == networkLogRow) {
+                title = R.string.NetworkLog;
+                icon = R.drawable.msg_log;
+            } else if (position == channelRow || position == channelTipsRow) {
+                title = position == channelRow ? R.string.OfficialChannel : R.string.TipsChannel;
+                icon = position == channelRow ? R.drawable.msg_channel : R.drawable.msg_help;
+                subtitle = "@" + (position == channelRow ? channelUsername : channelUsernameTips);
+            } else if (position == sourceCodeRow) {
+                title = R.string.SourceCode;
+                icon = R.drawable.msg_link;
+            } else if (position == translationRow) {
+                title = R.string.TransSite;
+                icon = R.drawable.msg_translate;
+            } else if (position == importSettingsRow) {
+                title = R.string.ImportSettings;
+                icon = R.drawable.msg_download;
+            } else if (position == exportSettingsRow) {
+                title = R.string.BackupSettings;
+                icon = R.drawable.msg_share;
+            } else if (position == resetSettingsRow) {
+                title = R.string.ResetSettings;
+                icon = R.drawable.msg_reset;
+                color = Theme.key_text_RedRegular;
+            } else {
+                return;
+            }
+            cell.bind(LocaleController.getString(title), subtitle, icon, color, divider);
+            cell.setLongActionAvailable(rowMapReverse.containsKey(position));
+            if (position == homeLayoutRow) cell.showTabPreview();
         }
 
         @Override
         public int getItemViewType(int position) {
-            if (position == categories2Row || position == about2Row || position == settings2Row) {
+            if (position == categories2Row || position == about2Row || position == settings2Row
+                    || position == accessEndRow || position == advancedEndRow) {
                 return TYPE_SHADOW;
-            } else if (position == categoriesRow || position == aboutRow || position == settingsRow) {
+            } else if (position == categoriesRow || position == aboutRow || position == settingsRow
+                    || position == accessRow || position == advancedRow) {
                 return TYPE_HEADER;
-            } else if (position > categoriesRow && position < categories2Row) {
-                return TYPE_TEXT;
-            } else if (position >= channelRow && position < about2Row) {
-                return TYPE_SETTINGS;
-            } else if (position >= importSettingsRow && position < settings2Row) {
-                return TYPE_SETTINGS;
             }
             return TYPE_SETTINGS;
         }

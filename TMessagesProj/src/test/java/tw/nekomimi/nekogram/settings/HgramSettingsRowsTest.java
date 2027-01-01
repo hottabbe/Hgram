@@ -3,6 +3,7 @@ package tw.nekomimi.nekogram.settings;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.HashSet;
 
 import static org.junit.Assert.*;
 
@@ -11,7 +12,7 @@ public class HgramSettingsRowsTest {
     @Test
     public void voskKeepsFullList() {
         int[] rows = HgramSettingsActivity.buildBaseVisibleRows("vosk");
-        assertEquals(55, rows.length);
+        assertEquals(57, rows.length);
         assertTrue(contains(rows, HgramSettingsActivity.ROW_STT_ENGINE));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_VOSK_MODELS));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_EXIF_CLEAN));
@@ -29,7 +30,7 @@ public class HgramSettingsRowsTest {
     @Test
     public void sherpaShowsOnlySherpaModels() {
         int[] rows = HgramSettingsActivity.buildBaseVisibleRows("sherpa");
-        assertEquals(56, rows.length);
+        assertEquals(58, rows.length);
         assertTrue(contains(rows, HgramSettingsActivity.ROW_SHERPA_MODEL));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_SHERPA_DEVICE));
         assertTrue(contains(rows, HgramSettingsActivity.ROW_EXIF_CLEAN));
@@ -40,7 +41,7 @@ public class HgramSettingsRowsTest {
     @Test
     public void gigaamShowsOnlyGigaAmModelAndUnknownFallsBackToVosk() {
         int[] gigaam = HgramSettingsActivity.buildBaseVisibleRows("gigaam");
-        assertEquals(56, gigaam.length);
+        assertEquals(58, gigaam.length);
         assertTrue(contains(gigaam, HgramSettingsActivity.ROW_GIGAAM_INFO));
         assertTrue(contains(gigaam, HgramSettingsActivity.ROW_EXIF_CLEAN));
         assertFalse(contains(gigaam, HgramSettingsActivity.ROW_VOSK_MODELS));
@@ -54,22 +55,56 @@ public class HgramSettingsRowsTest {
     @Test
     public void gigaAmInfoDisappearsWhenTranscriptionTurnsOff() {
         int[] on = HgramSettingsActivity.buildBaseVisibleRows("gigaam", true);
-        assertEquals(56, on.length);
+        assertEquals(58, on.length);
         assertTrue(contains(on, HgramSettingsActivity.ROW_GIGAAM_INFO));
         assertTrue(contains(on, HgramSettingsActivity.ROW_GIGAAM_MODEL));
         assertTrue(contains(on, HgramSettingsActivity.ROW_EXIF_CLEAN));
 
         int[] off = HgramSettingsActivity.buildBaseVisibleRows("gigaam", false);
-        assertEquals(55, off.length);
+        assertEquals(57, off.length);
         assertFalse(contains(off, HgramSettingsActivity.ROW_GIGAAM_INFO));
         assertTrue(contains(off, HgramSettingsActivity.ROW_GIGAAM_MODEL));
         assertTrue(contains(off, HgramSettingsActivity.ROW_EXIF_CLEAN));
 
         int[] vosk = HgramSettingsActivity.buildBaseVisibleRows("vosk", false);
-        assertEquals(55, vosk.length);
+        assertEquals(57, vosk.length);
         assertFalse(contains(vosk, HgramSettingsActivity.ROW_GIGAAM_INFO));
         assertFalse(contains(vosk, HgramSettingsActivity.ROW_GIGAAM_MODEL));
         assertTrue(contains(vosk, HgramSettingsActivity.ROW_EXIF_CLEAN));
+    }
+
+    @Test
+    public void catalogueReachesEachAvailableSettingOnceAndIsolatesReset() {
+        for (String engine : new String[]{"vosk", "sherpa", "gigaam"}) {
+            for (boolean enabled : new boolean[]{true, false}) {
+                int[] all = HgramSettingsActivity.buildBaseVisibleRows(engine, enabled);
+                int[] index = HgramSettingsActivity.pageRows(HgramSettingsActivity.INDEX, all);
+                assertEquals(HgramSettingsActivity.ROW_RESET_HGRAM_SETTINGS, index[index.length - 1]);
+                HashSet<Integer> expected = new HashSet<>();
+                for (int id : all) {
+                    if (!HgramSettingsActivity.isHeaderRow(id)
+                            && id != HgramSettingsActivity.ROW_RESET_HGRAM_SETTINGS) expected.add(id);
+                }
+                HashSet<Integer> actual = new HashSet<>();
+                int pages = 0;
+                for (int page : index) {
+                    if (!HgramSettingsActivity.isCategory(page)) continue;
+                    pages++;
+                    int[] rows = HgramSettingsActivity.pageRows(page, all);
+                    assertTrue(rows.length > 0);
+                    assertFalse(contains(rows, HgramSettingsActivity.ROW_RESET_HGRAM_SETTINGS));
+                    assertEquals(page == HgramSettingsActivity.ROW_HEADER_CHAT
+                            || page == HgramSettingsActivity.ROW_HEADER_FEED,
+                            contains(rows, HgramSettingsActivity.ROW_PREVIEW));
+                    for (int id : rows) {
+                        if (id == HgramSettingsActivity.ROW_PREVIEW || HgramSettingsActivity.isHeaderRow(id)) continue;
+                        assertTrue("Duplicate option: " + id, actual.add(id));
+                    }
+                }
+                assertEquals(9, pages);
+                assertEquals(expected, actual);
+            }
+        }
     }
 
     @Test

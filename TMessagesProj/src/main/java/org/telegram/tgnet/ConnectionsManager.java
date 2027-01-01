@@ -975,7 +975,7 @@ public class ConnectionsManager extends BaseController {
             if (lastPauseTime != 0 && System.currentTimeMillis() - lastPauseTime > 5000) {
                 getContactsController().checkContacts();
             }
-            if (!byScreenState) {
+            if (!value) {
                 boolean longPause = lastPauseTime != 0 && SystemClock.elapsedRealtime() - pauseStartedElapsed >= 60_000;
                 ApplicationLoader.refreshNetworkState(this, longPause);
             }

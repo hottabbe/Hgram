@@ -69,15 +69,20 @@ public final class HsfPlayback {
     }
 
     HsfModule.Painter current(long now) {
-        if (painter != null && (now < started || now - started >= DURATION_MS || !visible.getAsBoolean())) stop();
+        if (painter != null && (now < started || now - started >= durationMs() || !visible.getAsBoolean())) stop();
         return painter;
+    }
+
+    private long durationMs() {
+        return painter instanceof EffectAnimation animation ? animation.durationMs() : DURATION_MS;
     }
 
     /** True requests one more frame. Nothing remains scheduled when the source goes away. */
     public boolean draw(Canvas canvas, int width, int top, int bottom, long now) {
         if (current(now) == null) return false;
-        float progress = (now - started) / (float) DURATION_MS;
+        float progress = (now - started) / (float) durationMs();
         if (bubble != null && painter instanceof EffectAnimation animation) {
+            animation.bounds.setEmpty();
             bubble.frame(source, progress, animation.bounds);
             animation.bounds.offset(0, -top);
             if (animation.bounds.isEmpty() || animation.bounds.bottom <= 0 || animation.bounds.top >= bottom - top) {

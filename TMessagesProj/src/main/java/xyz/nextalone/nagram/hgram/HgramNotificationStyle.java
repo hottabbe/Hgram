@@ -9,6 +9,7 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.graphics.drawable.IconCompat;
 
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
@@ -83,8 +84,19 @@ public final class HgramNotificationStyle {
         return HgramConfig.NOTIF_MEDIA_STYLE_SYSTEM;
     }
 
+    public static void appendMessageLine(StringBuilder body, CharSequence message, String sender,
+                                         String title, boolean senderIsConversation) {
+        if (body.length() > 0) {
+            body.append("\n\n");
+        }
+        if (sender != null && (!senderIsConversation || !TextUtils.equals(sender, title))) {
+            body.append(sender).append(": ");
+        }
+        body.append(message);
+    }
+
     public static void apply(NotificationCompat.Builder builder, Bitmap bitmap, int seriesCount,
-                             CharSequence caption, PendingIntent contentIntent) {
+                             CharSequence caption, PendingIntent contentIntent, IconCompat senderIcon) {
         if (builder == null || bitmap == null) {
             return;
         }
@@ -102,6 +114,10 @@ public final class HgramNotificationStyle {
         // any RemoteViews so HyperOS cannot decorate/collapse a stale custom content view.
         builder.setCustomBigContentView(null);
         builder.setStyle(style);
+        // BigPictureStyle does not inherit the avatar from MessagingStyle's Person.
+        if (senderIcon != null) {
+            builder.setLargeIcon(senderIcon.toIcon(ApplicationLoader.applicationContext));
+        }
         // Alert priority belongs to NotificationsController: silent/debounce/LOW/MIN summaries
         // must keep their policy, while a caller that wants HIGH sets it explicitly.
         builder.setShowWhen(true);

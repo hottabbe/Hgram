@@ -123,11 +123,18 @@ final class EffectPicker {
                     choose(choice);
                 }
             });
-            choose(Effect.HEARTS);
+            select(Effect.HEARTS);
         }
 
         private void choose(Effect effect) {
             stop();
+            select(effect);
+            closed = wrapping != null;
+            requested = true;
+            invalidate();
+        }
+
+        private void select(Effect effect) {
             if (choice != effect) {
                 choice = effect;
                 body = new EffectBubble(choice, draft, true);
@@ -135,9 +142,6 @@ final class EffectPicker {
                 measureBubble(getWidth());
                 setContentDescription(LocaleController.formatString(R.string.HsfReplayPreview, getString(effect.label)));
             }
-            closed = wrapping != null;
-            requested = true;
-            invalidate();
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -171,10 +175,10 @@ final class EffectPicker {
                     started = now + (wrapping == null ? 0 : 450);
                 }
             }
-            if (animation != null && (now - started >= HsfPlayback.DURATION_MS || !HsfPlayback.motionEnabled())) stop();
+            if (animation != null && (now - started >= animation.durationMs() || !HsfPlayback.motionEnabled())) stop();
             if (animation != null && now >= started) closed = false;
             EffectBubble bubble = closed ? wrapping : body;
-            float p = animation == null || closed ? -1 : (now - started) / (float) HsfPlayback.DURATION_MS;
+            float p = animation == null || closed ? -1 : (now - started) / (float) animation.durationMs();
             int w = getWidth(), h = getHeight();
             int bubbleWidth = bubble.width + dp(34), bubbleHeight = bubble.height + dp(20);
             int x = (w - bubbleWidth) / 2, y = Math.max(0, (h - bubbleHeight) * 3 / 4);

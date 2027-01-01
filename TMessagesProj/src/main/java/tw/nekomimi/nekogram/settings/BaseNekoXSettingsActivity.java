@@ -109,6 +109,33 @@ public class BaseNekoXSettingsActivity extends BaseFragment {
         return listView;
     }
 
+    /** Build the list on demand: hidden and mode-dependent sections can change in place. */
+    protected void addSectionMenu() {
+        var item = simpleActionBar.createMenu().addItem(1003, R.drawable.msg_list);
+        String title = LocaleController.getString(R.string.NSettingsSections);
+        item.setContentDescription(title);
+        item.setOnClickListener(v -> {
+            ArrayList<ConfigCellHeader> sections = new ArrayList<>();
+            ArrayList<CharSequence> labels = new ArrayList<>();
+            for (AbstractConfigCell row : cellGroup.rows) {
+                if (row instanceof ConfigCellHeader header && !android.text.TextUtils.isEmpty(header.getTitle())) {
+                    sections.add(header);
+                    labels.add(header.getTitle());
+                }
+            }
+            if (sections.isEmpty() || getParentActivity() == null) return;
+            showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider()).asSettingsSheet()
+                    .setTitle(title)
+                    .setItems(labels.toArray(new CharSequence[0]), (dialog, which) -> {
+                        int index = cellGroup.rows.indexOf(sections.get(which));
+                        if (index >= 0 && layoutManager != null) {
+                            layoutManager.scrollToPositionWithOffset(index, 0);
+                        }
+                    })
+                    .setNegativeButton(LocaleController.getString(R.string.Cancel), null).create());
+        });
+    }
+
     protected void updateRows() {
         if (listAdapter == null) {
             setCanNotChange();

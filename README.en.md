@@ -27,14 +27,14 @@
 
 Hgram adds on-device voice transcription and photo OCR, compact albums, a local archive of deleted messages and edits, HSF drawings and effects over messages, and separate controls for chats, feeds, networking, privacy, and haptics. These features are grouped under **Settings → N-Config → Hgram settings**.
 
-Repository state: **Hgram 1324**, based on **Telegram 13.4.6**.
+Repository state: **Hgram 1325**, based on **Telegram 13.4.6**.
 
 ## What Hgram adds to Nagram
 
 | Section | What Hgram adds |
 |---|---|
 | **Chats** | Merge sequences of short messages into an expandable bubble while keeping the originals. Summarize long messages in private chats through OpenRouter with your own API key, model, word-count threshold, and system prompt. |
-| **Hgram Script Feature (HSF)** | A module-based extensible format for drawings and effects on ordinary messages under **paperclip → Hgram effects**. Chat drawing: pen, highlighter, dotted brush, eraser, and purple-glow pen, plus a palette, custom RGB color and eyedropper, undo, and add space; the drawing is anchored to a message and scrolls with it. 14 animated bubble effects: Hearts, Gift, Confetti, Fire, Meteor shower, Ice, Ink, Laughter, Ghost, Clown, Popcorn, Peek, Stone, and Hug — with a preview in the picker. Tapping a message plays its effect. The chat list and TalkBack use a readable effect preview; Gift stays wrapped until opened. Recipients on clients without HSF support see the fallback text “Please install latest Hgram to view this feature from @hgram_updates”. |
+| **Hgram Script Feature (HSF)** | A module-based extensible format for drawings and effects on ordinary messages under **paperclip → Hgram effects**. Chat drawing: pen, highlighter, dotted brush, eraser, and purple-glow pen, plus a palette, custom RGB color and eyedropper, undo, and add space; the drawing is anchored to a message and scrolls with it. 14 animated bubble effects: Hearts, Gift, Confetti, Fire, Meteor shower, Ice, Ink, Laughter, Ghost, Clown, Popcorn, Peek, Stone, and Hug — with a preview in the picker. Effects last 3–4.5 seconds; Ice, Ink, Peek, and Stone leave a lasting design on the bubble, and an opened Gift leaves a gold outline. Tapping a message plays its effect. The chat list and TalkBack use a readable effect preview; Gift stays wrapped until opened. Recipients on clients without HSF support see the fallback text “Please install latest Hgram to view this feature from @hgram_updates”. |
 | **Feed and albums** | Compact parallax albums for photos, videos, and GIFs. Swipe to change items or tap to open the current item in the native media viewer. Collapse similar posts, obvious ads, and clickbait, and set your own keyword list. |
 | **Audio and voice** | Volume leveling in the built-in player. Offline transcription for voice and round video messages using Vosk (Russian and English), sherpa‑onnx (Zipformer RU), or GigaAM v3 (INT8). Models are downloaded separately and audio is processed on-device. |
 | **Photos and files** | Long-press a photo in the viewer to recognize and select Russian or English text on-device; the OCR models are downloaded separately. When sending files, Hgram can remove metadata from JPEG, PNG, and WebP files and assign neutral filenames. For HEIC and video, only the filename changes; metadata is retained. |
@@ -42,7 +42,8 @@ Repository state: **Hgram 1324**, based on **Telegram 13.4.6**.
 | **Network and transfers** | Weak network mode prioritizes text. Set separate upload and download concurrency, and enable faster reconnection when changing networks. |
 | **Telegram ads** | Privacy and history settings can hide built-in ads in channels, bot chats, the News feed, search, and the video player. |
 | **Notifications and interface** | Choose a notification preview style, silently update repeated notifications from the same sender, limit heavy animations during scrolling, and use the display’s maximum refresh rate. |
-| **Haptics** | Gentle, Balanced, and Sharp presets, per-action pulse strength and shape, and Tactile Studio with an oscilloscope, a 2D pad, and a six-step beat. |
+| **Haptics** | Gentle, Balanced, and Sharp presets, per-action pulse strength and shape, and Tactile Studio with an oscilloscope, a 2D pad, and tracks of up to six effects. Each step has its own strength, duration, and pause; Echo, Wave, and Accent presets are included. |
+| **Settings** | Hgram settings are organized into nine topic pages with icons and descriptions. N and Hgram settings include message and album style previews and section navigation on long pages. |
 
 Optional features are enabled separately in settings. OpenRouter summaries use an external service: message text is sent to the selected model. Speech recognition and photo OCR run locally once their models are downloaded; saved history also stays on the device.
 

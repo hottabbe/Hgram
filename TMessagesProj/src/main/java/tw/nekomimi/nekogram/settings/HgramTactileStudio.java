@@ -54,6 +54,8 @@ import java.util.function.IntConsumer;
 import xyz.nextalone.nagram.hgram.HgramHapticCapabilities;
 import xyz.nextalone.nagram.hgram.HgramHapticEffect;
 import xyz.nextalone.nagram.hgram.HgramHapticProfile;
+import xyz.nextalone.nagram.hgram.HgramHapticTrack;
+import xyz.nextalone.nagram.hgram.HgramHapticTrack.Step;
 import xyz.nextalone.nagram.hgram.HgramHaptics;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
@@ -64,8 +66,8 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 final class HgramTactileStudio {
     private static final int MIN_STRENGTH = 5;
     private static final int MAX_STRENGTH = 100;
-    private static final int MIN_DURATION = 10;
-    private static final int MAX_DURATION = 140;
+    private static final int MIN_DURATION = HgramHapticTrack.MIN_DURATION_MS;
+    private static final int MAX_DURATION = HgramHapticTrack.MAX_DURATION_MS;
     private static final int STEP_COUNT = HgramHapticProfile.CUSTOM_STEP_COUNT;
     private static final int CUSTOM = HgramHapticProfile.CUSTOM_PATTERN;
     private static final int RECORD_IDLE_MS = 850;
@@ -106,7 +108,12 @@ final class HgramTactileStudio {
     private final Runnable refreshBackend = this::updateBackend;
     private final Runnable commitWaveRunnable = this::commitWave;
 
+    /** The full unsaved profile, and the pulse currently shown on the tuning pad. */
+    private HgramHapticProfile profile;
     private HgramHapticProfile draft;
+    private TrackControls trackControls;
+    private HorizontalScrollView effectStrip;
+    private LinearLayout rhythmPanel;
     private FrameLayout hero;
     private HgramTactileWaveView wave;
     private TextView heroSummary;
@@ -139,6 +146,10 @@ final class HgramTactileStudio {
 
     static String summary(String place, HgramHapticProfile profile) {
         final HgramHapticProfile shown = profile != null ? profile : HgramHapticProfile.of(place);
+        if (shown.track != null) {
+            return resolveFormat(R.string.HgramTrackSummary, shown.track.size(),
+                    HgramHapticTrack.MAX_STEPS, shown.track.durationMs());
+        }
         return resolveFormat(R.string.HgramTactileSummary, effectName(shown),
                 shown.strengthPercent(), resolve(RHYTHM_NAMES[rhythmIndex(shown)]));
     }
@@ -148,7 +159,8 @@ final class HgramTactileStudio {
         this.context = context;
         this.place = place;
         this.onSaved = onSaved;
-        draft = HgramHapticProfile.of(place).copy();
+        profile = HgramHapticProfile.of(place).copy();
+        draft = profile;
         textColor = Theme.getColor(Theme.key_dialogTextBlack, provider);
         mutedColor = Theme.getColor(Theme.key_dialogTextGray3, provider);
         background = Theme.getColor(Theme.key_dialogBackground, provider);
@@ -166,6 +178,7 @@ final class HgramTactileStudio {
         sheet.setCustomView(root);
         sheet.setOnHideListener(dialog -> {
             stopRecording(false);
+            wave.removeCallbacks(commitWaveRunnable);
             if (hero != null) {
                 hero.removeCallbacks(refreshBackend);
             }
@@ -185,8 +198,12 @@ final class HgramTactileStudio {
         addHero();
         if (systemOff) {
             add(body, label(R.string.HgramHapticSystemOff, 13, mutedColor), 10);
+        } else if (!HgramHaptics.isEnabled()) {
+            add(body, label(R.string.HgramTrackMuted, 13, mutedColor), 10);
         }
+        trackControls = new TrackControls();
         addCharacterPicker();
+        add(body, trackControls.pauseSlider, 8);
         addTuning();
         addRhythm();
         addFooter();
@@ -196,7 +213,7 @@ final class HgramTactileStudio {
             applyFooterInsets();
             return insets;
         });
-        refreshControls(false);
+        trackControls.select(profile.track, 0, false);
     }
 
     private void addHeader(CharSequence title) {
@@ -226,18 +243,18 @@ final class HgramTactileStudio {
         TextView reset = button(R.string.HgramHapticReset, 14);
         reset.setTextColor(accent);
         reset.setPadding(dp(10), 0, dp(10), 0);
-        header.addView(reset, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(44)));
+        header.addView(reset, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)));
         reset.setOnClickListener(v -> {
             stopRecording(false);
             beginReflow();
-            draft = HgramHapticProfile.defaults(place);
-            refreshControls(true);
+            profile = HgramHapticProfile.defaults(place);
+            trackControls.inactive = null;
+            trackControls.select(null, 0, true);
         });
 
-        TextView close = button(0, 26);
-        close.setText("×");
-        close.setContentDescription(text(R.string.Close));
-        header.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView close = button(R.string.Cancel, 14);
+        close.setPadding(dp(8), 0, dp(8), 0);
+        header.addView(close, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)));
         close.setOnClickListener(v -> sheet.dismiss());
     }
 
@@ -289,9 +306,218 @@ final class HgramTactileStudio {
         return view;
     }
 
+    private final class TrackControls {
+        private final LinearLayout panel = column();
+        private final TextView pulseMode;
+        private final TextView trackMode;
+        private final HorizontalScrollView strip = new HorizontalScrollView(context);
+        private final TextView[] buttons = new TextView[HgramHapticTrack.MAX_STEPS];
+        private final TextView append;
+        private final TextView earlier;
+        private final TextView later;
+        private final TextView remove;
+        private final TextView record;
+        private final TextView instructions;
+        private final Slider pauseSlider;
+        private HgramHapticTrack inactive;
+        private int index;
+        private int pause;
+        private boolean recording;
+        private long previousEnd;
+
+        TrackControls() {
+            LinearLayout mode = row();
+            add(body, mode, 10);
+            pulseMode = addSegment(mode, R.string.HgramTrackPulse, 0);
+            trackMode = addSegment(mode, R.string.HgramTrackMode, 6);
+            pulseMode.setOnClickListener(v -> {
+                if (profile.track == null) return;
+                inactive = profile.track;
+                select(null, 0, true);
+            });
+            trackMode.setOnClickListener(v -> {
+                if (profile.track != null) return;
+                stopRecording(false);
+                select(inactive != null ? inactive : new HgramHapticTrack(
+                        new Step(profile.effect, profile.strengthPercent(), profile.durationMs, 0)), 0, true);
+            });
+            add(body, panel, 12);
+            add(panel, heading(R.string.HgramTrackPresets), 0);
+            LinearLayout presets = row();
+            add(panel, presets, 6);
+            preset(presets, R.string.HgramTrackEcho, HgramHapticTrack.Preset.ECHO);
+            preset(presets, R.string.HgramTrackWave, HgramHapticTrack.Preset.WAVE);
+            preset(presets, R.string.HgramTrackAccent, HgramHapticTrack.Preset.ACCENT);
+
+            add(panel, heading(R.string.HgramTrackSteps), 12);
+            strip.setHorizontalScrollBarEnabled(false);
+            strip.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            strip.setOnTouchListener((v, event) -> {
+                holdParentIntercept(v, event);
+                return false;
+            });
+            LinearLayout steps = row();
+            strip.addView(steps, new HorizontalScrollView.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            add(panel, strip, 6);
+            for (int i = 0; i < buttons.length; i++) {
+                int position = i;
+                buttons[i] = stepButton(steps);
+                buttons[i].setOnClickListener(v -> select(profile.track, position, true));
+            }
+            append = stepButton(steps);
+            append.setText("＋");
+            append.setTextSize(22);
+            append.setContentDescription(text(R.string.HgramTrackAdd));
+            append.setOnClickListener(v -> {
+                Step next = new Step(draft.effect, draft.strengthPercent(), draft.durationMs, 60);
+                HgramHapticTrack track = profile.track.append(next);
+                select(track, track.size() - 1, true);
+            });
+
+            LinearLayout actions = row();
+            actions.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            add(panel, actions, 6);
+            earlier = arrow(actions, "←", R.string.HgramTrackEarlier, -1);
+            later = arrow(actions, "→", R.string.HgramTrackLater, 1);
+            remove = addSegment(actions, R.string.HgramTrackRemove, 6);
+            remove.setOnClickListener(v -> {
+                HgramHapticTrack track = profile.track.remove(index);
+                select(track, Math.min(index, track.size() - 1), true);
+            });
+            record = addSegment(actions, R.string.HgramTrackRecord, 6);
+            record.setOnClickListener(v -> {
+                recording = !recording;
+                previousEnd = 0;
+                syncRecording();
+                if (recording) {
+                    typeCards[0].post(() -> scroll.smoothScrollTo(0, panel.getTop()));
+                }
+            });
+            instructions = label(0, 14, accent);
+            instructions.setText(text(R.string.HgramTrackRecording, HgramHapticTrack.MAX_PAUSE_MS));
+            instructions.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            add(panel, instructions, 8);
+            pauseSlider = new Slider(R.string.HgramTrackPause, 0, HgramHapticTrack.MAX_PAUSE_MS,
+                    false, value -> pause = value);
+        }
+
+        private TextView stepButton(LinearLayout steps) {
+            TextView button = button(0, 13);
+            button.setMinWidth(dp(52));
+            button.setMinHeight(dp(52));
+            button.setPadding(dp(12), dp(6), dp(12), dp(6));
+            button.setBackground(selector(14, surface, ColorUtils.setAlphaComponent(accent, 44)));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            params.setMarginStart(steps.getChildCount() == 0 ? 0 : dp(6));
+            steps.addView(button, params);
+            return button;
+        }
+
+        private TextView arrow(LinearLayout actions, String symbol, int description, int direction) {
+            TextView button = addSegment(actions, 0, actions.getChildCount() == 0 ? 0 : 6);
+            button.setText(symbol);
+            button.setTextSize(20);
+            button.setContentDescription(text(description));
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
+            params.width = dp(52);
+            params.weight = 0;
+            button.setOnClickListener(v -> {
+                int target = index + direction;
+                select(profile.track.swap(index, target), target, true);
+            });
+            return button;
+        }
+
+        private void preset(LinearLayout row, int label, HgramHapticTrack.Preset preset) {
+            TextView button = addSegment(row, label, row.getChildCount() == 0 ? 0 : 6);
+            button.setOnClickListener(v -> {
+                select(preset.track, 0, true);
+                preview();
+            });
+        }
+
+        private void syncRecording() {
+            markSelected(record, recording);
+            record.setText(text(recording ? R.string.HgramTrackStop : R.string.HgramTrackRecord));
+            instructions.setVisibility(recording ? View.VISIBLE : View.GONE);
+        }
+
+        private void record(HgramHapticEffect effect) {
+            long now = SystemClock.uptimeMillis();
+            int gap = previousEnd == 0 ? 0 : (int) Math.min(HgramHapticTrack.MAX_PAUSE_MS,
+                    Math.max(0, now - previousEnd));
+            Step step = new Step(effect, draft.strengthPercent(), draft.durationMs, gap);
+            HgramHapticTrack next = previousEnd == 0
+                    ? new HgramHapticTrack(step) : profile.track.append(step);
+            previousEnd = now + step.durationMs;
+            recording = next.size() < HgramHapticTrack.MAX_STEPS;
+            display(next, next.size() - 1, true);
+            HgramHaptics.preview(context, place, draft);
+        }
+
+        private void select(HgramHapticTrack track, int position, boolean animate) {
+            recording = false;
+            display(track, position, animate);
+        }
+
+        private void display(HgramHapticTrack track, int position, boolean animate) {
+            profile.track = track;
+            index = position;
+            boolean active = track != null;
+            draft = active ? track.step(position).pulse() : profile;
+            markSelected(pulseMode, !active);
+            markSelected(trackMode, active);
+            panel.setVisibility(active ? View.VISIBLE : View.GONE);
+            pauseSlider.setVisibility(active ? View.VISIBLE : View.GONE);
+            rhythmPanel.setVisibility(active ? View.GONE : View.VISIBLE);
+            if (active) {
+                syncRecording();
+                pause = track.step(position).pauseMs;
+                pauseSlider.setValue(pause);
+                for (int i = 0; i < buttons.length; i++) {
+                    buttons[i].setVisibility(i < track.size() ? View.VISIBLE : View.GONE);
+                    if (i < track.size()) bindStep(i);
+                }
+                append.setVisibility(track.size() < buttons.length ? View.VISIBLE : View.GONE);
+                enabled(earlier, index > 0);
+                enabled(later, index < track.size() - 1);
+                enabled(remove, track.size() > 1);
+                strip.post(() -> {
+                    TextView selected = buttons[index];
+                    strip.smoothScrollTo(selected.getLeft() - (strip.getWidth() - selected.getWidth()) / 2, 0);
+                });
+            }
+            refreshControls(animate);
+        }
+
+        private void enabled(View view, boolean enabled) {
+            view.setEnabled(enabled);
+            view.setAlpha(enabled ? 1f : .45f);
+        }
+
+        private void bindStep(int i) {
+            Step step = profile.track.step(i);
+            String name = text(step.effect.localizedNameRes());
+            buttons[i].setText(text(R.string.HgramTrackStep, i + 1, name, step.durationMs));
+            buttons[i].setContentDescription(text(R.string.HgramTrackDescription, i + 1, name,
+                    step.strength, step.durationMs, step.pauseMs));
+            markSelected(buttons[i], i == index);
+        }
+
+        private void updateStep() {
+            Step step = profile.track.step(index);
+            if (step.effect == draft.effect && step.strength == draft.strengthPercent()
+                    && step.durationMs == draft.durationMs && step.pauseMs == pause) return;
+            profile.track = profile.track.replace(index,
+                    new Step(draft.effect, draft.strengthPercent(), draft.durationMs, pause));
+            bindStep(index);
+        }
+    }
+
     private void addCharacterPicker() {
         add(body, heading(R.string.HgramTactileCharacter), 14);
         HorizontalScrollView strip = new HorizontalScrollView(context);
+        effectStrip = strip;
         strip.setHorizontalScrollBarEnabled(false);
         strip.setClipToPadding(false);
         strip.setPadding(dp(16), 0, dp(16), 0);
@@ -340,6 +566,10 @@ final class HgramTactileStudio {
             params.setMarginStart(i == 0 ? 0 : dp(6));
             cards.addView(card, params);
             card.setOnClickListener(v -> {
+                if (trackControls.recording) {
+                    trackControls.record(effect);
+                    return;
+                }
                 draft.effect = effect;
                 updateTypeSelection();
                 updateWave(true);
@@ -418,9 +648,11 @@ final class HgramTactileStudio {
     }
 
     private void addRhythm() {
-        add(body, heading(R.string.HgramTactileRhythm), 16);
+        rhythmPanel = column();
+        add(body, rhythmPanel, 16);
+        add(rhythmPanel, heading(R.string.HgramTactileRhythm), 0);
         LinearLayout rhythm = row();
-        add(body, rhythm, 8);
+        add(rhythmPanel, rhythm, 8);
         for (int i = 0; i < rhythmButtons.length; i++) {
             int pattern = i;
             TextView segment = addSegment(rhythm, RHYTHM_NAMES[i], i == 0 ? 0 : 4);
@@ -441,7 +673,7 @@ final class HgramTactileStudio {
             });
         }
         LinearLayout rhythmControls = column();
-        add(body, rhythmControls, 6);
+        add(rhythmPanel, rhythmControls, 6);
         gapSlider = new Slider(R.string.HgramTactileInterval, 25, 160, false,
                 draftValue -> draft.gapMs = draftValue);
         add(rhythmControls, gapSlider, 0);
@@ -491,13 +723,11 @@ final class HgramTactileStudio {
         root.addView(footer, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         TextView test = addSegment(footer, R.string.HgramHapticPreview, 0);
         test.setTextColor(accent);
-        ((LinearLayout.LayoutParams) test.getLayoutParams()).height = dp(46);
         test.setOnClickListener(v -> preview());
         TextView save = addSegment(footer, R.string.HgramHapticSave, 8);
         int onAccent = ColorUtils.calculateLuminance(accent) > .179 ? Color.BLACK : Color.WHITE;
         save.setTextColor(onAccent);
         save.setBackground(selector(14, accent, ColorUtils.setAlphaComponent(onAccent, 42)));
-        ((LinearLayout.LayoutParams) save.getLayoutParams()).height = dp(46);
         save.setOnClickListener(v -> save());
     }
 
@@ -517,6 +747,16 @@ final class HgramTactileStudio {
         syncTuning();
         gapSlider.setValue(draft.gapMs);
         updateTypeSelection();
+        if (!trackControls.recording) {
+            effectStrip.post(() -> {
+                View card = typeCards[effect(draft).ordinal()];
+                int left = effectStrip.getScrollX();
+                int width = effectStrip.getWidth() - effectStrip.getPaddingLeft() - effectStrip.getPaddingRight();
+                if (card.getLeft() < left || card.getRight() > left + width) {
+                    effectStrip.smoothScrollTo(card.getLeft() - (width - card.getWidth()) / 2, 0);
+                }
+            });
+        }
         updateRhythmControls();
         updateWave(animate);
         hero.removeCallbacks(refreshBackend);
@@ -609,8 +849,13 @@ final class HgramTactileStudio {
      */
     private void updateWave(boolean animate) {
         waveMorph |= animate;
-        heroSummary.setText(resolveFormat(R.string.HgramTactileScopeSummary, effectName(draft),
-                draft.strengthPercent(), draft.durationMs));
+        if (profile.track != null) {
+            trackControls.updateStep();
+            heroSummary.setText(summary(place, profile));
+        } else {
+            heroSummary.setText(resolveFormat(R.string.HgramTactileScopeSummary, effectName(draft),
+                    draft.strengthPercent(), draft.durationMs));
+        }
         hero.setContentDescription(resolveFormat(R.string.HgramTactileScopeDescription,
                 heroSummary.getText(), resolve(R.string.HgramHapticPreview)));
         if (!wavePending) {
@@ -630,7 +875,7 @@ final class HgramTactileStudio {
         final boolean animate = waveMorph;
         waveMorph = false;
         lastSampleAt = SystemClock.uptimeMillis();
-        wave.setProfile(place, draft, animate);
+        wave.setProfile(place, profile, animate);
         hero.removeCallbacks(refreshBackend);
         // The engine badge only needs a coarse refresh while a finger is dragging.
         hero.postDelayed(refreshBackend, 160);
@@ -638,7 +883,7 @@ final class HgramTactileStudio {
 
     private void updateBackend() {
         int backendName;
-        switch (HgramHaptics.previewBackend(context, place, draft)) {
+        switch (HgramHaptics.previewBackend(context, place, profile)) {
             case ENVELOPE:
                 backendName = R.string.HgramTactileBackendEnvelope;
                 break;
@@ -666,8 +911,8 @@ final class HgramTactileStudio {
             wave.removeCallbacks(commitWaveRunnable);
             commitWave();
         }
-        final int duration = HgramHaptics.previewDurationMs(context, place, draft);
-        HgramHaptics.preview(context, place, draft);
+        final int duration = HgramHaptics.previewDurationMs(context, place, profile);
+        HgramHaptics.preview(context, place, profile);
         wave.play(duration > 0 ? duration : draft.durationMs);
         if (recoil != null) {
             recoil.cancel();
@@ -716,7 +961,7 @@ final class HgramTactileStudio {
             return;
         }
         saved = true;
-        draft.save(place);
+        profile.save(place);
         playMicroTick(27, 1);
         sheet.dismiss();
         if (onSaved != null) {
@@ -844,6 +1089,7 @@ final class HgramTactileStudio {
     private TextView heading(int text) {
         TextView view = label(text, 15, textColor);
         view.setTypeface(AndroidUtilities.bold());
+        ViewCompat.setAccessibilityHeading(view, true);
         return view;
     }
 
@@ -1085,7 +1331,7 @@ final class HgramTactileStudio {
                 return;
             }
             final int width = MeasureSpec.getSize(widthMeasureSpec);
-            final int windowLimit = AndroidUtilities.displaySize.y * 2 / 3;
+            final int windowLimit = AndroidUtilities.displaySize.y * 9 / 10;
             final int available = Math.min(windowLimit, MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED
                     ? Math.max(dp(240), AndroidUtilities.displaySize.y - dp(48))
                     : MeasureSpec.getSize(heightMeasureSpec));

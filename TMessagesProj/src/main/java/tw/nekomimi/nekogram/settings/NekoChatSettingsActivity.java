@@ -356,6 +356,7 @@ public class NekoChatSettingsActivity extends BaseNekoXSettingsActivity implemen
         listAdapter = new ListAdapter(context);
 
         listView.setAdapter(listAdapter);
+        addSectionMenu();
         listView.setItemSelectorColorProvider(position ->
                 position == cellGroup.rows.indexOf(stickerSizeRow) || position == cellGroup.rows.indexOf(messagesPreviewRow) || position == cellGroup.rows.indexOf(stickerShapeRow) ? Color.TRANSPARENT : null);
         // Fragment: Set OnClick Callbacks

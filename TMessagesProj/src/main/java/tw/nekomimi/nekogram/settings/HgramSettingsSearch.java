@@ -49,7 +49,8 @@ final class HgramSettingsSearch {
     static final int ROW_PRIVACY_HISTORY = 90;
 
     private static final String HAPTIC_COMMON =
-            "вибра вибро вибрация haptic feedback сила длительность";
+            "вибрация виброотдача тактильный отклик сила длительность трек пресеты пауза "
+                    + "vibration haptics feedback strength duration track presets rhythm";
     private static final String[] HAPTIC_PLACE_KEYWORDS = {
             "тумблеры переключатели toggles",
             "списки меню пункты list items",

@@ -9,6 +9,8 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 
+import androidx.core.graphics.ColorUtils;
+
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
@@ -32,6 +34,7 @@ final class EffectBubble {
     private final Path path = new Path();
     private StaticLayout layout;
     private float opacity;
+    private int bubbleColor, rimColor;
     int width, height;
     float progress = -1;
 
@@ -84,6 +87,14 @@ final class EffectBubble {
             return;
         }
         layout.getPaint().setColor(Theme.getColor(out ? Theme.key_chat_messageTextOut : Theme.key_chat_messageTextIn, theme));
+        if (bounds.isEmpty()) {
+            // Bubbleless compact rows still get a stationary accent in the text gutter.
+            opacity = 1;
+            float activity = effect.visibility(progress);
+            float edge = x - dpf2(5);
+            canvas.drawLine(edge, y + dpf2(3), edge, y + Math.min(height - dpf2(3), dpf2(25)),
+                    line(effect.color, 196 + 54 * activity, 2.4f + activity));
+        }
         int save = canvas.save();
         canvas.translate(x, y);
         layout.draw(canvas);
@@ -112,18 +123,31 @@ final class EffectBubble {
         int save = canvas.save();
         canvas.clipPath(contour);
         opacity = alpha;
-        float p = Math.max(0, progress);
-        float pulse = (float) Math.sin(Math.PI * p);
-        int color = effect.color;
-        canvas.drawPath(contour, fill(color, wrapped ? 53 : 12 + 19 * pulse));
-        canvas.drawPath(contour, line(color, 122 + 72 * pulse, 2.4f + 2.6f * pulse));
+        float activity = effect.visibility(progress);
+        boolean material = switch (effect) {
+            case ICE, INK, PEEK, STONE -> true;
+            default -> false;
+        };
+        // Bias the rim toward contrast on both light and dark bubbles, leaving the theme's
+        // message text, gradient and contrast through the center substantially unchanged.
+        int base = background.getPaint().getColor() | 0xff000000;
+        if (bubbleColor != base) {
+            bubbleColor = base;
+            boolean light = ColorUtils.calculateLuminance(base) > .42;
+            rimColor = ColorUtils.blendARGB(effect.color, light ? 0xff241930 : 0xfff0f3ff, .23f);
+        }
+        canvas.drawPath(contour, fill(effect.color, wrapped ? 58 : 9 + 12 * activity));
+        canvas.drawPath(contour, line(rimColor, (material || wrapped ? 223 : 139) + 32 * activity,
+                (material || wrapped ? 4.3f : 2.5f) + 2 * activity));
         float x = bounds.left, y = bounds.top, w = bounds.width(), h = bounds.height();
         if (wrapped) {
             ribbon(canvas, x, y, w, h);
         } else {
             canvas.translate(x, y);
             // Ornament stays near the rim, under the unmodified text, names, time and checks.
-            decorate(canvas, w, h, p, pulse);
+            if (effect == Effect.FIRE) canvas.clipRect(0, h - dpf2(9), w, h);
+            else canvas.clipRect(0, 0, w, dpf2(9));
+            decorate(canvas, w, h, activity, rimColor);
         }
         canvas.restoreToCount(save);
     }
@@ -153,102 +177,137 @@ final class EffectBubble {
         canvas.restoreToCount(save);
     }
 
-    private void decorate(Canvas c, float w, float h, float p, float pulse) {
+    private void decorate(Canvas c, float w, float h, float activity, int rim) {
         int color = effect.color;
         float d = dpf2(1);
-        float wave = (float) Math.sin(6 * Math.PI * p);
+        // Keep the artwork in shallow edge bands, including on short/one-line messages.
+        float depth = Math.min(h * .22f, d * (7.5f + 2 * activity));
+        float wave = activity * (float) Math.sin(6 * Math.PI * Math.max(0, progress));
         switch (effect) {
             case HEARTS:
-                // Two beats ripple in from both ends.
-                for (int i = 0; i < 4; i++) {
-                    float radius = d * (5 + i * 6) + w * .32f * pulse * (.72f + .28f * wave);
-                    c.drawCircle(0, h * .56f, radius, line(color, 85 - i * 15, 2));
-                    c.drawCircle(w, h * .44f, radius, line(color, 85 - i * 15, 2));
+                for (int i = 0; i < 3; i++) {
+                    float x = w * (.34f + .16f * i), y = d * 3.5f;
+                    float r = d * (2.6f + .65f * wave);
+                    path.rewind();
+                    path.moveTo(x, y + r * 1.65f);
+                    path.cubicTo(x - r * 2.3f, y, x - r * .8f, y - r, x, y);
+                    path.cubicTo(x + r * .8f, y - r, x + r * 2.3f, y, x, y + r * 1.65f);
+                    c.drawPath(path, fill(rim, 155 + 87 * activity));
                 }
                 break;
             case GIFT:
+                // Gold foil remains on the edge after the paper has opened.
+                for (int i = 0; i < 7; i++) {
+                    float x = w * (i + 1) / 8;
+                    c.drawLine(x - d * 2, depth, x + d * 2, d * 2, line(rim, 135 + 80 * activity, 2));
+                    c.drawCircle(x + d * 2, d * 4, d * 1.5f, fill(0xffffbb45, 229));
+                }
+                break;
             case METEORS:
                 for (int i = 0; i < 7; i++) {
-                    float start = w * ((i * .17f + p) % 1f);
-                    float length = d * (6 + i % 3 * 3);
-                    c.drawLine(start, h, start + length, h - length, line(color, 68, 1.5f));
-                    c.drawCircle(w - start, d * (4 + i % 4), d * 1.4f, fill(0xffffbb45, 205));
-                }
-                if (effect == Effect.GIFT) {
-                    float x = (w + h) * p - h;
-                    c.drawLine(x, h, x + h, 0, line(0xffffd15b, 82 * pulse, 12));
+                    float x = w * ((i * .135f + .09f + wave * .07f) % 1f);
+                    c.drawLine(x + d * 8, d * 2, x, depth, line(rim, 153 + 75 * activity, 2.8f));
+                    c.drawCircle(x, depth * .78f, d * 1.35f, fill(0xffffbf64, 224));
                 }
                 break;
             case FIRE:
             case ICE:
                 boolean ice = effect == Effect.ICE;
-                int count = Math.max(6, Math.min(42, Math.round(w / (10 * d))));
+                int count = Math.max(4, Math.min(28, Math.round(w / (12 * d))));
                 float step = w / count;
                 for (int i = 0; i < count; i++) {
                     float x = i * step;
-                    float reach = (6 + i * 7 % 6 + pulse * (6 + 4 * (float) Math.sin(i + p * 21))) * d;
+                    float reach = depth * (.63f + (i * 3 % 5) * .075f + wave * .06f * (i % 2 == 0 ? 1 : -1));
                     path.rewind();
                     path.moveTo(x, ice ? 0 : h);
                     if (ice) {
-                        path.lineTo(x + step * .34f, reach);
+                        path.lineTo(x + step * .38f, reach);
                         path.lineTo(x + step, 0);
                     } else {
                         path.quadTo(x, h - reach * .65f, x + step * .72f, h - reach);
                         path.quadTo(x + step * .48f, h - reach * .52f, x + step, h);
                     }
-                    c.drawPath(path, fill(i % 2 == 0 ? color : ice ? 0xff9aeeff : 0xffffc12e, 109));
+                    c.drawPath(path, fill(i % 2 == 0 ? rim : ice ? 0xff79deff : 0xffffaf30, 182 + activity * 47));
+                    if (ice) {
+                        c.drawLine(x + step * .38f, reach, x + step * .57f, d,
+                                line(0xffe6faff, 220, 1));
+                    }
                 }
                 break;
             case INK:
+                for (int i = 0; i < 8; i++) {
+                    float x = w * (i + 1) / 9;
+                    float y = d * 2.5f;
+                    float r = depth * (.36f + (i % 3) * .12f);
+                    c.drawOval(x - r * 1.6f, y - r, x + r * 1.6f, y + r, fill(rim, 194 + activity * 53));
+                    c.drawCircle(x + r * 1.35f, y + r * .8f, d * 1.2f, fill(color, 218));
+                }
+                break;
             case SKULL:
-                for (int i = 0; i < 14; i++) {
-                    float radius = d * (5 + i % 5 + pulse * (8 + 4 * wave));
-                    c.drawCircle(w * ((i * 13 % 15) / 15f), i % 2 == 0 ? 0 : h, radius,
-                            fill(i % 3 == 0 ? 0xff29203b : color, effect == Effect.INK ? 77 : 45));
+                for (int i = 0; i < 4; i++) {
+                    float x = w * (2 * i + 1) / 8;
+                    c.drawOval(x - d * 9, d * 1.5f, x + d * 9, depth, fill(rim, 87 + 66 * activity));
+                    c.drawOval(x - d * 5 + wave * d, d * 1.5f, x + d * 5 + wave * d, depth * .77f,
+                            fill(0xffe0cfff, 154));
                 }
                 break;
             case CONFETTI:
             case CLOWN:
             case POPCORN:
-                for (int i = 0; i < 24; i++) {
-                    float x = (i + .5f) * w / 24;
-                    float y = i % 2 == 0 ? 0 : h;
-                    int tint = effect == Effect.POPCORN ? (i % 3 == 0 ? 0xffea2939 : 0xffffcc39)
-                            : EffectAnimation.palette(i);
-                    float reach = d * (7 + pulse * (2 + 2 * wave));
-                    if (effect == Effect.CLOWN) c.drawCircle(x, y, reach, fill(tint, 118));
-                    else c.drawLine(x, y, x + d * (i % 3 - 1) * 3, y == 0 ? reach : y - reach, line(tint, 177, 2.8f));
+                int marks = Math.max(5, Math.min(16, Math.round(w / (11 * d))));
+                for (int i = 0; i < marks; i++) {
+                    float x = (i + .5f) * w / marks;
+                    int tint = EffectAnimation.palette(i);
+                    if (effect == Effect.CLOWN) {
+                        float y = depth * .58f + d * wave;
+                        c.drawCircle(x, y, d * (2.4f + .8f * (i % 2)), fill(tint, 179 + 58 * activity));
+                        c.drawCircle(x - d, y - d, d * .8f, fill(0xfffff2e7, 199));
+                    } else if (effect == Effect.POPCORN) {
+                        c.drawRect(x - d * 2, d * 2, x + d * 2, depth, fill(i % 2 == 0 ? rim : 0xffea3744, 179));
+                        c.drawCircle(x, depth * .72f, d * 2.4f, fill(0xffffd858, 166 + 68 * activity));
+                    } else {
+                        c.drawLine(x, depth * .44f, x + d * (i % 3 - 1) * 3, depth * .83f,
+                                line(tint, 188 + 45 * activity, 2.9f));
+                    }
                 }
                 break;
             case LAUGH:
+                for (int i = 0; i < 5; i++) {
+                    float x = w * (i + 1) / 6;
+                    c.drawLine(x + d, d * 3, x - d, depth * (.82f + wave * .1f), line(0xff28acdf, 226, 2.8f));
+                    c.drawCircle(x + d * 3.5f, d * 3.5f, d * 1.25f, fill(rim, 184));
+                }
+                break;
             case HUG:
-                float span = w * (.12f + pulse * .32f);
                 for (int i = 0; i < 2; i++) {
-                    int save = c.save();
-                    if (i == 1) c.scale(-1, 1, w / 2, h / 2);
+                    float start = w * (i == 0 ? .15f : .85f);
+                    float end = w * (i == 0 ? .48f : .52f);
                     path.rewind();
-                    path.moveTo(0, h * .1f);
-                    path.quadTo(0, h, span, h - d * (5 + wave * 2));
-                    c.drawPath(path, line(i == 1 && effect == Effect.LAUGH ? 0xff29bdff : color, 121, 5));
-                    c.restoreToCount(save);
+                    path.moveTo(start, d * 2);
+                    path.quadTo((start + end) / 2, depth * 1.45f, end, depth * .54f);
+                    c.drawPath(path, line(i == 0 ? rim : 0xffa581f2, 179 + 61 * activity, 3.2f));
                 }
                 break;
             case PEEK:
-                float center = w * (.5f + .38f * wave * pulse);
-                c.drawCircle(center, 0, d * 9, fill(color, 95));
-                c.drawCircle(center, h, d * 9, fill(color, 95));
-                c.drawLine(center, 0, center, h, line(color, 50 * pulse, 15));
+                float center = w * (.5f + .21f * wave);
+                for (int i = -1; i <= 1; i += 2) {
+                    float x = center + i * d * 5.2f;
+                    c.drawOval(x - d * 4.9f, d * 2, x + d * 4.9f, depth, fill(rim, 226));
+                    c.drawOval(x - d * 3.8f, d * 2.7f, x + d * 3.8f, depth - d * .7f,
+                            fill(0xfff3f8ff, 245));
+                    c.drawCircle(x + d * (1 + 1.75f * wave), (depth + d * 2) / 2, d * 1.35f, fill(0xff253d59, 246));
+                }
                 break;
             case STONE:
                 for (int i = 0; i < 5; i++) {
                     float x = w * (i + .5f) / 5;
-                    float depth = d * (7 + 7 * pulse);
                     path.rewind();
-                    path.moveTo(x, 0);
-                    path.lineTo(x - d * 4, depth);
-                    path.lineTo(x + d, depth * .7f);
-                    path.lineTo(x + d * 3, depth * 1.35f);
-                    c.drawPath(path, line(0xff657482, 100, 1.3f));
+                    path.moveTo(x, d * 2);
+                    path.lineTo(x - d * 4, depth * .77f);
+                    path.lineTo(x + d, depth * .57f);
+                    path.lineTo(x + d * 5, depth);
+                    c.drawPath(path, line(0xffc7d2de, 209, 3.2f));
+                    c.drawPath(path, line(rim, 238, 1.5f));
                 }
                 break;
         }

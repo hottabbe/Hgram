@@ -18,30 +18,41 @@ public final class TextEffects extends HsfModule.Attachment<TextEffects.Effect> 
 
     public enum Effect {
         // Use the exact emoji.pack keys (without emoji presentation selectors).
-        HEARTS("hearts", R.string.HsfEffectHearts, "❤", 0xffec4675),
-        GIFT("gift", R.string.HsfEffectGift, "🎁", 0xffed526b),
-        CONFETTI("confetti", R.string.HsfEffectConfetti, "🎉", 0xff9a62f5),
-        FIRE("fire", R.string.HsfEffectFire, "🔥", 0xffff7625),
-        METEORS("meteor_shower", R.string.HsfEffectMeteors, "☄", 0xff736bff),
-        ICE("ice", R.string.HsfEffectIce, "❄", 0xff3cbbea),
-        INK("ink", R.string.HsfEffectInk, "🖋", 0xff6253d1),
-        LAUGH("laugh", R.string.HsfEffectLaugh, "😂", 0xffffbb24),
-        SKULL("skull", R.string.HsfEffectSkull, "💀", 0xff9c84cc),
-        CLOWN("clown", R.string.HsfEffectClown, "🤡", 0xffff5052),
-        POPCORN("popcorn", R.string.HsfEffectPopcorn, "🍿", 0xffed9933),
-        PEEK("peek", R.string.HsfEffectPeek, "👀", 0xff5e9dd9),
-        STONE("stone", R.string.HsfEffectStone, "🗿", 0xff89929b),
-        HUG("hug", R.string.HsfEffectHug, "🫂", 0xff5395f5);
+        // Local timing in milliseconds: total, entrance, and final fade.
+        HEARTS("hearts", R.string.HsfEffectHearts, "❤", 0xffec4675, 3400, 250, 780),
+        GIFT("gift", R.string.HsfEffectGift, "🎁", 0xffed526b, 3600, 170, 950),
+        CONFETTI("confetti", R.string.HsfEffectConfetti, "🎉", 0xff9a62f5, 3800, 140, 950),
+        FIRE("fire", R.string.HsfEffectFire, "🔥", 0xffff7625, 4000, 300, 1000),
+        METEORS("meteor_shower", R.string.HsfEffectMeteors, "☄", 0xff736bff, 4200, 220, 850),
+        ICE("ice", R.string.HsfEffectIce, "❄", 0xff3cbbea, 4500, 480, 1250),
+        INK("ink", R.string.HsfEffectInk, "🖋", 0xff6253d1, 3600, 230, 900),
+        LAUGH("laugh", R.string.HsfEffectLaugh, "😂", 0xffffbb24, 3100, 170, 700),
+        SKULL("skull", R.string.HsfEffectSkull, "💀", 0xff9c84cc, 4200, 420, 1150),
+        CLOWN("clown", R.string.HsfEffectClown, "🤡", 0xffff5052, 3300, 190, 720),
+        POPCORN("popcorn", R.string.HsfEffectPopcorn, "🍿", 0xffed9933, 3800, 220, 840),
+        PEEK("peek", R.string.HsfEffectPeek, "👀", 0xff5e9dd9, 3200, 200, 720),
+        STONE("stone", R.string.HsfEffectStone, "🗿", 0xff89929b, 3700, 220, 1100),
+        HUG("hug", R.string.HsfEffectHug, "🫂", 0xff5395f5, 3900, 360, 1050);
 
         final String key, emoji;
         @StringRes public final int label;
         final int color;
+        final int durationMs;
+        private final int entranceMs, fadeMs;
 
-        Effect(String key, int label, String emoji, int color) {
+        Effect(String key, int label, String emoji, int color, int durationMs, int entranceMs, int fadeMs) {
             this.key = key;
             this.label = label;
             this.emoji = emoji;
             this.color = color;
+            this.durationMs = durationMs;
+            this.entranceMs = entranceMs;
+            this.fadeMs = fadeMs;
+        }
+
+        float visibility(float progress) {
+            float elapsed = progress * durationMs;
+            return Math.max(0, Math.min(1, Math.min(elapsed / entranceMs, (durationMs - elapsed) / fadeMs)));
         }
     }
 

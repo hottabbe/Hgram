@@ -58,6 +58,8 @@ public final class HgramHapticProfile {
     public int[] customOffsetsMs;
     /** Built-in effect; {@link HgramHapticEffect#AUTO} resolves the slot's character. */
     public HgramHapticEffect effect;
+    /** Optional immutable track. The original pulse settings remain editable underneath. */
+    public HgramHapticTrack track;
 
     public HgramHapticProfile(int intensity, int durationMs, int pattern, int gapMs) {
         this(intensity, durationMs, pattern, gapMs, HgramHapticEffect.AUTO);
@@ -146,14 +148,15 @@ public final class HgramHapticProfile {
         if (preset == PRESET_GENTLE || preset == PRESET_SHARP) {
             float scale = preset == PRESET_GENTLE ? 0.65f : 1.30f;
             profile.setStrengthPercent(Math.round(profile.strengthPercent() * scale));
+            if (profile.track != null) profile.track = profile.track.scaled(scale);
         }
         return profile;
     }
 
     private static HgramHapticProfile read(SharedPreferences prefs, String place) {
         String raw = prefs.getString(key(place), null);
-        if (raw != null) {
-            String[] parts = raw.split(",");
+        if (raw != null && raw.length() <= 512) {
+            String[] parts = raw.split(",", 8);
             if (parts.length >= 4) {
                 try {
                     final HgramHapticEffect effect = parts.length >= 5
@@ -166,7 +169,10 @@ public final class HgramHapticProfile {
                     if (parts.length >= 6) {
                         profile.intensity = clamp(intensity, Math.round(255 * 0.05f), 255);
                         profile.customSteps = Integer.parseInt(parts[5].trim()) & CUSTOM_STEP_MASK;
-                        if (parts.length >= 7) profile.customOffsetsMs = parseOffsets(parts[6]);
+                        if (parts.length >= 7 && !parts[6].isEmpty()) {
+                            profile.customOffsetsMs = parseOffsets(parts[6]);
+                        }
+                        if (parts.length == 8) profile.track = HgramHapticTrack.parse(parts[7]);
                     }
                     return profile;
                 } catch (NumberFormatException ignore) {
@@ -181,6 +187,7 @@ public final class HgramHapticProfile {
         copy.intensity = intensity;
         copy.customSteps = customSteps;
         copy.customOffsetsMs = customOffsetsMs == null ? null : customOffsetsMs.clone();
+        copy.track = track;
         return copy;
     }
 
@@ -234,13 +241,15 @@ public final class HgramHapticProfile {
                 .append(',').append(pattern).append(',').append(gapMs).append(',')
                 .append((effect == null ? HgramHapticEffect.AUTO : effect).csvName())
                 .append(',').append(customSteps & CUSTOM_STEP_MASK);
-        if (customOffsetsMs != null && customOffsetsMs.length <= CUSTOM_STEP_COUNT) {
-            value.append(',');
+        boolean hasOffsets = customOffsetsMs != null && customOffsetsMs.length <= CUSTOM_STEP_COUNT;
+        if (hasOffsets || track != null) value.append(',');
+        if (hasOffsets) {
             for (int i = 0; i < customOffsetsMs.length; i++) {
                 if (i > 0) value.append(':');
                 value.append(clamp(customOffsetsMs[i], 0, MAX_CUSTOM_OFFSET_MS));
             }
         }
+        if (track != null) value.append(',').append(track.encoded());
         return value.toString();
     }
 
@@ -259,6 +268,7 @@ public final class HgramHapticProfile {
     }
 
     public String summary() {
+        if (track != null) return "track · " + track.size() + " · " + track.durationMs() + " ms";
         String repeat = pattern == 0 ? "single" : pattern == 1 ? "double"
                 : pattern == 2 ? "triple" : "custom";
         String result = strengthPercent() + "% · " + durationMs + " ms · " + repeat;

@@ -2,9 +2,12 @@ package xyz.nextalone.nagram.hgram;
 
 import android.app.Application;
 import android.graphics.Bitmap;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Icon;
 import android.widget.RemoteViews;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.graphics.drawable.IconCompat;
 import androidx.test.core.app.ApplicationProvider;
 
 import org.junit.Before;
@@ -49,9 +52,39 @@ public class HgramNotificationStyleTest {
             final NotificationCompat.Builder builder = new NotificationCompat.Builder(
                     ApplicationLoader.applicationContext);
             builder.setPriority(priority);
-            HgramNotificationStyle.apply(builder, bitmap, 1, "caption", null);
+            HgramNotificationStyle.apply(builder, bitmap, 1, "caption", null, null);
             assertEquals(priority, builder.build().priority);
         }
         bitmap.recycle();
+    }
+
+    @Test
+    public void mediaBodyDoesNotRepeatConversationSender() {
+        final StringBuilder body = new StringBuilder();
+        HgramNotificationStyle.appendMessageLine(body, "📷 Alice: caption", "Alice", "Alice", true);
+        HgramNotificationStyle.appendMessageLine(body, "🎞 Video", "Alice", "Alice", true);
+        assertEquals("📷 Alice: caption\n\n🎞 Video", body.toString());
+    }
+
+    @Test
+    public void mediaBodyKeepsGroupSender() {
+        final StringBuilder body = new StringBuilder();
+        HgramNotificationStyle.appendMessageLine(body, "📷 Photo", "Alice", "Group", false);
+        assertEquals("Alice: 📷 Photo", body.toString());
+    }
+
+    @Test
+    public void mediaStyleSetsSenderAsLargeIcon() {
+        final Bitmap picture = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888);
+        final Bitmap avatar = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888);
+        final NotificationCompat.Builder builder = new NotificationCompat.Builder(
+                ApplicationLoader.applicationContext);
+        HgramNotificationStyle.apply(builder, picture, 1, "caption", null,
+                IconCompat.createWithBitmap(avatar));
+        final Icon icon = builder.build().getLargeIcon();
+        assertNotNull(icon);
+        final BitmapDrawable drawable = (BitmapDrawable) icon.loadDrawable(
+                ApplicationLoader.applicationContext);
+        assertEquals(avatar.getWidth(), drawable.getBitmap().getWidth());
     }
 }

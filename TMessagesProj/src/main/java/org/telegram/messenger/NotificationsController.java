@@ -5204,7 +5204,7 @@ public class NotificationsController extends BaseController implements Notificat
                     } else {
                         HgramNotificationStyle.apply(notificationBuilder,
                                 hgramSummaryPreview.bitmap, pushMessages.size(), summary,
-                                summaryContentIntent);
+                                summaryContentIntent, null);
                         HgramNotificationStyle.logPost(
                                 "big",
                                 pushMessages.size());
@@ -5649,6 +5649,7 @@ public class NotificationsController extends BaseController implements Notificat
             StringBuilder text = new StringBuilder();
             String[] senderName = new String[1];
             boolean[] preview = new boolean[1];
+            IconCompat latestSenderIcon = null;
             ArrayList<TL_keyboard.KeyboardInlineButtonRow> rows = null;
             int rowsMid = 0;
             if (dialogKey.story) {
@@ -5699,6 +5700,8 @@ public class NotificationsController extends BaseController implements Notificat
                     if (NekoConfig.ignoreBlocked.Bool() && getMessagesController().blockePeers.indexOfKey(messageObject.getSenderId()) >= 0) {
                         continue;
                     }
+                    senderName[0] = null;
+                    preview[0] = false;
                     String message = getShortStringForMessage(messageObject, senderName, preview);
                     if (dialogId == UserObject.OAUTH) {
                         senderName[0] = LocaleController.getString(R.string.BotAuthNotificationTitle);
@@ -5715,18 +5718,12 @@ public class NotificationsController extends BaseController implements Notificat
                         }
                         continue;
                     }
-                    if (text.length() > 0) {
-                        text.append("\n\n");
-                    }
                     if (dialogId != selfUserId && messageObject.messageOwner.from_scheduled && DialogObject.isUserDialog(dialogId)) {
                         message = String.format("%1$s: %2$s", LocaleController.getString(R.string.NotificationMessageScheduledName), message);
-                        text.append(message);
+                        HgramNotificationStyle.appendMessageLine(text, message, null, name, true);
                     } else {
-                        if (senderName[0] != null) {
-                            text.append(String.format("%1$s: %2$s", senderName[0], message));
-                        } else {
-                            text.append(message);
-                        }
+                        HgramNotificationStyle.appendMessageLine(text, message, senderName[0], name,
+                                DialogObject.isUserDialog(dialogId) || isChannel);
                     }
 
                     long uid;
@@ -5842,7 +5839,8 @@ public class NotificationsController extends BaseController implements Notificat
                         }
                     }
 
-
+                    latestSenderIcon = preview[0] && !waitingForPasscode
+                            && !DialogObject.isEncryptedDialog(dialogId) ? person.getIcon() : null;
                     if (!DialogObject.isEncryptedDialog(dialogId)) {
                         boolean setPhoto = false;
                         if (preview[0] && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !((ActivityManager) ApplicationLoader.applicationContext.getSystemService(Context.ACTIVITY_SERVICE)).isLowRamDevice()) {
@@ -6056,10 +6054,11 @@ public class NotificationsController extends BaseController implements Notificat
             }
 
             boolean hgramBigPictureApplied = false;
+            final String contentText = text.toString();
             NotificationCompat.Builder builder = new NotificationCompat.Builder(ApplicationLoader.applicationContext)
                     .setContentTitle(name)
                     .setSmallIcon(getNotificationIconResId())
-                    .setContentText(text.toString())
+                    .setContentText(contentText)
                     .setAutoCancel(true)
                     .setNumber(dialogKey.story ? storyPushMessages.size() : messageObjects.size())
                     .setColor(NekoXConfig.getNotificationColor())
@@ -6167,6 +6166,7 @@ public class NotificationsController extends BaseController implements Notificat
                 builder.setLargeIcon(avatarBitmap);
             }
             if (!waitingForPasscode && hgramCanShowPreview(dialogKey)) {
+                final IconCompat mediaSenderIcon = latestSenderIcon;
                 HgramNotificationMedia.cancelPreviewsForDialog(currentAccount, dialogId);
                 final MessageObject previewMessage =
                         HgramNotificationMedia.findNotificationPreview(
@@ -6199,7 +6199,7 @@ public class NotificationsController extends BaseController implements Notificat
                             mediaPreview = null;
                         } else {
                             HgramNotificationStyle.apply(builder, mediaPreview.bitmap, seriesCount,
-                                    summary, contentIntent);
+                                    contentText, contentIntent, mediaSenderIcon);
                             hgramBigPictureApplied = true;
                             HgramNotificationStyle.logPost(
                                     "big", seriesCount);
@@ -6213,7 +6213,6 @@ public class NotificationsController extends BaseController implements Notificat
                         final ArrayList<MessageObject> previewMessages = previewAlbum
                                 ? new ArrayList<>(messageObjects) : null;
                         final int previewSeriesCount = seriesCount;
-                        final String previewSummary = summary;
                         final PendingIntent previewContentIntent = contentIntent;
                         // Do not start the fetch while holders are still being assembled: its
                         // callback could arrive before this dialog has been posted and would be
@@ -6242,8 +6241,8 @@ public class NotificationsController extends BaseController implements Notificat
                                             previewBuilder.setDefaults(0);
                                             previewBuilder.setSilent(true);
                                             HgramNotificationStyle.apply(previewBuilder, bitmap,
-                                                    previewSeriesCount, previewSummary,
-                                                    previewContentIntent);
+                                                    previewSeriesCount, contentText,
+                                                    previewContentIntent, mediaSenderIcon);
                                             HgramNotificationStyle.logPost(
                                                     "big",
                                                     previewSeriesCount);

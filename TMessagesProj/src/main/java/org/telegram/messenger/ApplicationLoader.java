@@ -92,7 +92,10 @@ public class ApplicationLoader extends Application {
     private static boolean defaultNetworkObserved;
     private static boolean networkRefreshScheduled;
     private static long networkReconnectGeneration;
-    private static final Runnable refreshDefaultNetwork = () -> refreshNetworkState(null, false);
+    private static final Runnable refreshDefaultNetwork = () -> {
+        networkRefreshScheduled = false;
+        refreshNetworkState(null, false);
+    };
     private static long lastNetworkCheckTypeTime;
     private static int lastKnownNetworkType = -1;
 
@@ -271,6 +274,12 @@ public class ApplicationLoader extends Application {
 
                     @Override
                     public void onLinkPropertiesChanged(@NonNull Network network, @NonNull LinkProperties properties) {
+                        scheduleNetworkRefresh();
+                    }
+
+                    @Override
+                    public void onBlockedStatusChanged(@NonNull Network network, boolean blocked) {
+                        // UID access can change without a new default network or capabilities.
                         scheduleNetworkRefresh();
                     }
                 });
@@ -647,8 +656,6 @@ public class ApplicationLoader extends Application {
     }
 
     public static void refreshNetworkState(ConnectionsManager resumingAccount, boolean longPause) {
-        AndroidUtilities.cancelRunOnUIThread(refreshDefaultNetwork);
-        networkRefreshScheduled = false;
         ensureCurrentNetworkGet(true);
         lastKnownNetworkType = -1;
         if (connectivityManager == null) {
@@ -687,6 +694,11 @@ public class ApplicationLoader extends Application {
         final long reconnectGeneration = online && (routeChanged || longPause) ? ++networkReconnectGeneration : 0;
         if (resumingAccount != null) {
             resumingAccount.checkConnection(online, reconnectGeneration);
+            // Resume can precede Android lifting background restrictions. Keep a pending
+            // callback refresh or queue one recheck, including on pre-Q devices.
+            if (!online) {
+                scheduleNetworkRefresh();
+            }
         }
         if (changed) {
             for (int account : SharedConfig.activeAccounts) {

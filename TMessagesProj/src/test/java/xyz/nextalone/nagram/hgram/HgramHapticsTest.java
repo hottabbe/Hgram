@@ -657,6 +657,108 @@ public class HgramHapticsTest {
     }
 
     @Test
+    public void tracksPreserveLegacyPulseAndDraftIsolation() {
+        String place = HgramHapticProfile.PLACE_TOGGLES;
+        String key = HgramHapticProfile.key(place);
+        String old = "13,30,3,60,fall,19,0:97:234";
+        HgramConfig.preferences().edit().putString(key, old).apply();
+        HgramHapticProfile profile = HgramHapticProfile.of(place);
+        assertEquals(old, profile.encoded());
+        profile.track = HgramHapticTrack.Preset.ACCENT.track;
+        profile.save(place);
+        HgramHapticProfile draft = HgramHapticProfile.of(place).copy();
+        assertEquals(profile.encoded(), draft.encoded());
+        draft.track = draft.track.swap(0, 2).remove(1);
+        assertEquals(HgramHapticEffect.THUD, draft.track.step(0).effect);
+        assertEquals(2, draft.track.size());
+        assertEquals(profile.encoded(), HgramHapticProfile.of(place).encoded());
+        draft.track = null;
+        assertEquals(old, draft.encoded());
+        for (String invalid : new String[]{"t2;tick:30:20:0", "t1;bad:30:20:0", "t1;tick:30:x:0",
+                "t1;tick:30:20:0;tick:30:20:0;tick:30:20:0;tick:30:20:0;tick:30:20:0;tick:30:20:0;tick:30:20:0"}) {
+            HgramConfig.preferences().edit().putString(key, old + "," + invalid).apply();
+            assertEquals(old, HgramHapticProfile.of(place).encoded());
+        }
+    }
+
+    @Test
+    public void trackLimitsPresetsAndGlobalStrength() {
+        String place = HgramHapticProfile.PLACE_CALLS;
+        HgramHapticProfile profile = HgramHapticProfile.defaults(place);
+        HgramHapticTrack.Step max = new HgramHapticTrack.Step(HgramHapticEffect.TICK, 900, 999, 999);
+        HgramHapticTrack track = new HgramHapticTrack(max);
+        for (int i = 0; i < 10; i++) track = track.append(max);
+        assertEquals(6, track.size());
+        assertEquals(2340, track.durationMs());
+        assertEquals(100, track.step(0).strength);
+        for (HgramHapticTrack.Preset preset : HgramHapticTrack.Preset.values()) {
+            profile.track = preset.track;
+            profile.save(place);
+            assertEquals(profile.encoded(), HgramHapticProfile.of(place).encoded());
+            assertTrue(profile.track.size() > 1);
+            assertTrue(profile.track.step(0).effect != profile.track.step(1).effect);
+            assertEquals(profile.track.durationMs(), HgramHaptics.previewDurationMs(null, place, profile));
+            HgramHapticProfile.setGlobalPreset(HgramHapticProfile.PRESET_GENTLE);
+            assertEquals(Math.round(profile.track.step(0).strength * .65f),
+                    HgramHapticProfile.of(place).track.step(0).strength);
+            HgramHapticProfile.setGlobalPreset(HgramHapticProfile.PRESET_BALANCED);
+            assertEquals(profile.encoded(), HgramHapticProfile.of(place).encoded());
+        }
+        HgramHapticProfile.reset(place);
+        assertEquals(null, HgramHapticProfile.of(place).track);
+    }
+
+    @Test
+    public void composedShapeAndOnOffUseTheSameTimeline() {
+        String place = HgramHapticProfile.PLACE_CALLS;
+        HgramHapticProfile profile = HgramHapticProfile.defaults(place);
+        profile.track = new HgramHapticTrack(new HgramHapticTrack.Step(HgramHapticEffect.RISE, 90, 50, 0),
+                new HgramHapticTrack.Step(HgramHapticEffect.FALL, 55, 60, 30));
+        HgramHapticSynthesis.Plan shaped = HgramHapticSynthesis.plan(place, profile, null,
+                new HgramHapticCapabilities(36, true, true, true, true, true, true));
+        assertEquals(HgramHaptics.PreviewBackend.SHAPED, shaped.backend);
+        assertEquals(140, shaped.durationMs());
+        float[] samples = new float[141];
+        shaped.sample(samples);
+        assertTrue(samples[5] < samples[45]);
+        assertEquals(0f, samples[65], 0f);
+        assertTrue(samples[85] > samples[135]);
+        assertTrue(shaped.effect() != null);
+        HgramHapticSynthesis.Plan simple = HgramHapticSynthesis.plan(place, profile, null,
+                new HgramHapticCapabilities(23, true, false, false, false, true));
+        assertEquals(HgramHaptics.PreviewBackend.ON_OFF, simple.backend);
+        assertArrayEquals(new long[]{0, 50, 30, 60}, simple.onOffTimings());
+        HgramHapticTrack.Step last = new HgramHapticTrack.Step(HgramHapticEffect.SPIN, 50, 10, 0);
+        profile.track = profile.track.append(last);
+        assertArrayEquals(new long[]{0, 50, 30, 70}, HgramHapticSynthesis.plan(place, profile, null,
+                new HgramHapticCapabilities(23, true, false, false, false, true)).onOffTimings());
+    }
+
+    @Test
+    public void savedTrackUsesNormalDispatchAndHonorsHapticGates() {
+        Context context = ApplicationProvider.getApplicationContext();
+        ShadowVibrator vibrator = Shadows.shadowOf(HgramHapticCapabilities.vibrator(context));
+        vibrator.setHasVibrator(true);
+        vibrator.setHasAmplitudeControl(false);
+        String place = HgramHapticProfile.PLACE_LIST_ITEMS;
+        HgramHapticProfile profile = HgramHapticProfile.defaults(place);
+        profile.track = HgramHapticTrack.Preset.ECHO.track;
+        profile.save(place);
+        Settings.System.putInt(context.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
+        HgramHaptics.play(place);
+        assertEquals("", HgramHaptics.lastPath());
+        HgramConfig.setHapticEnabled(true);
+        HgramHaptics.play(place);
+        assertEquals("ON_OFF", HgramHaptics.lastPath());
+        assertEquals(profile.track.durationMs(), Arrays.stream(vibrator.getPattern()).sum());
+        Settings.System.putInt(context.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 0);
+        HgramHaptics.play(place);
+        assertEquals("", HgramHaptics.lastPath());
+        HgramHaptics.preview(place);
+        assertEquals("", HgramHaptics.lastPath());
+    }
+
+    @Test
     public void manualSavePreservesOtherEffectiveSlotsWithoutCompoundingPresetStrength() {
         String changed = HgramHapticProfile.PLACE_TOGGLES;
         String untouched = HgramHapticProfile.PLACE_CALLS;

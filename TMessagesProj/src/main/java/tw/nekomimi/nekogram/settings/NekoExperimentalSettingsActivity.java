@@ -216,6 +216,7 @@ public class NekoExperimentalSettingsActivity extends BaseNekoXSettingsActivity 
         listAdapter = new ListAdapter(context);
 
         listView.setAdapter(listAdapter);
+        addSectionMenu();
         // Fragment: Set OnClick Callbacks
         listView.setOnItemClickListener((view, position, x, y) -> {
             AbstractConfigCell a = cellGroup.rows.get(position);

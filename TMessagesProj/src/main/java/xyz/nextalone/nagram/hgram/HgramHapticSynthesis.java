@@ -25,9 +25,18 @@ final class HgramHapticSynthesis {
 
     static Plan plan(String place, HgramHapticProfile profile, Vibrator vibrator,
                      HgramHapticCapabilities capabilities) {
+        // A single waveform preserves every recorded gap. Native primitives can change
+        // the duration of a pulse, and separate vibrate() calls would cancel one another.
+        if (profile.track != null) {
+            Plan track = new Plan(place, profile.track);
+            if (capabilities.hasVibrator) {
+                track.backend = capabilities.exactIntensity() ? PreviewBackend.SHAPED : PreviewBackend.ON_OFF;
+            }
+            return track;
+        }
         HgramHapticEffect effect = resolveEffect(place, profile.effect);
         int[] starts = pulseStarts(profile);
-        int amplitude = (int) Math.round(28 + Math.pow(profile.strengthPercent() / 100d, 1.35) * 227);
+        int amplitude = amplitude(profile.strengthPercent());
         Plan requested = new Plan(effect, starts, profile.durationMs, amplitude);
         if (starts.length == 0 || !capabilities.hasVibrator) return requested;
 
@@ -47,6 +56,10 @@ final class HgramHapticSynthesis {
         }
         requested.backend = capabilities.exactIntensity() ? PreviewBackend.SHAPED : PreviewBackend.ON_OFF;
         return requested;
+    }
+
+    private static int amplitude(int strength) {
+        return (int) Math.round(28 + Math.pow(strength / 100d, 1.35) * 227);
     }
 
     private static HgramHapticEffect resolveEffect(String place, HgramHapticEffect effect) {
@@ -194,6 +207,9 @@ final class HgramHapticSynthesis {
         private final int[] starts;
         private final int amplitude;
         private int pulseMs;
+        private HgramHapticTrack track;
+        private HgramHapticEffect[] stepEffects;
+        private int[] stepAmplitudes;
         PreviewBackend backend = PreviewBackend.UNAVAILABLE;
         private int[] primitives;
         private int primitiveRepeats = 1;
@@ -207,8 +223,28 @@ final class HgramHapticSynthesis {
             this.amplitude = amplitude;
         }
 
+        Plan(String place, HgramHapticTrack track) {
+            this(null, new int[track.size()], 0, 0);
+            this.track = track;
+            stepEffects = new HgramHapticEffect[track.size()];
+            stepAmplitudes = new int[track.size()];
+            int time = 0;
+            for (int i = 0; i < track.size(); i++) {
+                HgramHapticTrack.Step step = track.step(i);
+                starts[i] = time + step.pauseMs;
+                stepEffects[i] = resolveEffect(place, step.effect);
+                stepAmplitudes[i] = amplitude(step.strength);
+                time = starts[i] + step.durationMs;
+            }
+        }
+
+        private int width(int index) {
+            return track == null ? pulseMs : track.step(index).durationMs;
+        }
+
         int durationMs() {
-            return starts.length == 0 ? 0 : starts[starts.length - 1] + pulseMs;
+            int last = starts.length - 1;
+            return last < 0 ? 0 : starts[last] + width(last);
         }
 
         private boolean preparePrimitives(Vibrator vibrator, int spacing) {
@@ -337,13 +373,15 @@ final class HgramHapticSynthesis {
             long[] times = new long[starts.length * 2];
             int count = 0;
             int end = 0;
-            for (int start : starts) {
-                int nextEnd = start + pulseMs;
+            for (int i = 0; i < starts.length; i++) {
+                int start = starts[i];
+                int width = width(i);
+                int nextEnd = start + width;
                 if (count > 0 && start <= end) {
                     times[count - 1] += nextEnd - end;
                 } else {
                     times[count++] = start - end;
-                    times[count++] = pulseMs;
+                    times[count++] = width;
                 }
                 end = nextEnd;
             }
@@ -384,7 +422,7 @@ final class HgramHapticSynthesis {
             int[] result = new int[starts.length * 2 + 1];
             for (int i = 0; i < starts.length; i++) {
                 result[i * 2 + 1] = starts[i];
-                result[i * 2 + 2] = starts[i] + pulseMs;
+                result[i * 2 + 2] = starts[i] + width(i);
             }
             Arrays.sort(result);
             int count = 1;
@@ -395,20 +433,23 @@ final class HgramHapticSynthesis {
         }
 
         private boolean isActive(float time) {
-            for (int start : starts) {
-                if (time >= start && time < start + pulseMs) return true;
+            for (int i = 0; i < starts.length; i++) {
+                if (time >= starts[i] && time < starts[i] + width(i)) return true;
             }
             return false;
         }
 
         private float levelAt(float time, boolean envelope) {
             double level = 0;
-            for (int start : starts) {
-                float elapsed = time - start;
-                if (elapsed < 0 || elapsed >= pulseMs || (envelope && elapsed == 0)) continue;
-                level = Math.max(level, shape(effect, elapsed / pulseMs));
+            for (int i = 0; i < starts.length; i++) {
+                float elapsed = time - starts[i];
+                int width = width(i);
+                if (elapsed < 0 || elapsed >= width || (envelope && elapsed == 0)) continue;
+                HgramHapticEffect type = track == null ? effect : stepEffects[i];
+                double height = Math.min(1, shape(type, elapsed / width));
+                level = Math.max(level, height * (track == null ? amplitude : stepAmplitudes[i]));
             }
-            return (float) Math.min(1, level) * amplitude / 255f;
+            return (float) level / 255f;
         }
     }
 

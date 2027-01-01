@@ -51,6 +51,20 @@ public class TextEffectsTest {
                 java.util.Map.of("effect", "gift", "open", true), "draft", 4096)));
     }
 
+    @Test public void everyEffectHasAVisibleHoldAndFadesBackToItsRestingState() {
+        Set<Integer> durations = new HashSet<>();
+        for (Effect effect : Effect.values()) {
+            assertTrue(effect.key, effect.durationMs > 3000 && effect.durationMs <= 4500);
+            durations.add(effect.durationMs);
+            assertEquals(effect.key, 0, effect.visibility(-1), 0);
+            assertEquals(effect.key, 0, effect.visibility(0), 0);
+            assertEquals(effect.key, 1, effect.visibility(.5f), 0);
+            assertTrue(effect.key, effect.visibility(.97f) > 0 && effect.visibility(.97f) < .5f);
+            assertEquals(effect.key, 0, effect.visibility(1), 0);
+        }
+        assertTrue(durations.size() > 1);
+    }
+
     @Test public void giftsAreScopedToOneScreenAndOneUneditedDelivery() {
         HsfMessage.Gifts gifts = new HsfMessage.Gifts();
         TLRPC.TL_message raw = new TLRPC.TL_message();

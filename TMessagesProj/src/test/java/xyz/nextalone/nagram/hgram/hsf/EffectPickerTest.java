@@ -90,6 +90,9 @@ public class EffectPickerTest {
         View preview = dialog.getContainerView().getChildAt(0);
         assertTrue(preview instanceof EffectPicker.Preview);
         assertTrue(preview.isAttachedToWindow());
+        Bitmap resting = draw(preview, true);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(825));
+        assertTrue(resting.sameAs(draw(preview, true)));
         for (Effect effect : Effect.values()) {
             TextView button = dialog.getContainerView().findViewWithTag(effect);
             assertEquals(LocaleController.getString(effect.label), button.getText().toString());
@@ -102,8 +105,11 @@ public class EffectPickerTest {
             ShadowSystemClock.advanceBy(Duration.ofMillis(825));
             Bitmap active = draw(preview, true);
             assertFalse(effect.key, active.sameAs(initial));
-            ShadowSystemClock.advanceBy(Duration.ofMillis(HsfPlayback.DURATION_MS));
-            assertFalse(effect.key, active.sameAs(draw(preview, true)));
+            ShadowSystemClock.advanceBy(Duration.ofMillis(1400));
+            Bitmap late = draw(preview, true);
+            assertFalse(effect.key, active.sameAs(late));
+            ShadowSystemClock.advanceBy(Duration.ofMillis(effect.durationMs - 2225 + (effect == Effect.GIFT ? 450 : 0)));
+            assertFalse(effect.key, late.sameAs(draw(preview, true)));
             assertTrue(accepted.isEmpty());
         }
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
@@ -168,13 +174,16 @@ public class EffectPickerTest {
             assertEquals(0, art.getPixel(54, 4));
             assertEquals(0, art.getPixel(220, 4));
             assertNotEquals(0, art.getPixel(100, 25));
+            assertTrue(effect.key, Color.alpha(art.getPixel(100, 25)) <= 21);
             int[] pixels = new int[art.getWidth() * art.getHeight()];
             art.getPixels(pixels, 0, 300, 0, 0, 300, 60);
             assertTrue(effect.key, treatments.add(Arrays.hashCode(pixels)));
             Bitmap still = art.copy(Bitmap.Config.ARGB_8888, false);
             AtomicBoolean visible = new AtomicBoolean(true);
+            AtomicBoolean hasBounds = new AtomicBoolean(true);
             HsfPlayback.Bubble target = (message, progress, bounds) -> {
                 assertSame(source, message);
+                if (!hasBounds.get()) return;
                 card.frame(progress, bounds, 0, 125);
                 assertEquals(new RectF(54, 129, 225, 174), bounds);
             };
@@ -194,6 +203,13 @@ public class EffectPickerTest {
             art.eraseColor(0);
             card.drawBackground(body, bubble, 1);
             assertFalse(effect.key, art.sameAs(still));
+            assertTrue(effect.key, Color.alpha(art.getPixel(100, 25)) <= 21);
+            assertTrue(effect.key, playback.draw(chat, 300, 40, 205, effect.durationMs - 1));
+            assertFalse(effect.key, playback.draw(chat, 300, 40, 205, effect.durationMs));
+            art.eraseColor(0);
+            card.drawBackground(body, bubble, 1);
+            assertTrue(effect.key, art.sameAs(still));
+            assertTrue(effect.key, playback.start(source, visible::get, target, 0));
             visible.set(false);
             assertFalse(playback.draw(chat, 300, 40, 205, 750));
             visible.set(true);
@@ -201,6 +217,10 @@ public class EffectPickerTest {
             art.eraseColor(0);
             card.drawBackground(body, bubble, 1);
             assertTrue(effect.key, art.sameAs(still));
+            assertTrue(effect.key, playback.start(source, visible::get, target, 0));
+            assertTrue(effect.key, playback.draw(chat, 300, 40, 205, 680));
+            hasBounds.set(false);
+            assertFalse(effect.key, playback.draw(chat, 300, 40, 205, 681));
         }
         assertEquals(14, treatments.size());
     }

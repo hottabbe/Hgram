@@ -28,16 +28,12 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.hgram.privacy.HgramPrivacyConfig;
 import org.telegram.messenger.hgram.privacy.HgramPrivacySettingsActivity;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.SimpleActionBar;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.HeaderCell;
-import org.telegram.ui.Cells.TextCheckCell;
-import org.telegram.ui.Cells.TextDetailSettingsCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
-import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.PasscodeActivity;
 
@@ -65,8 +61,10 @@ import org.telegram.ui.Components.RecyclerListView;
 public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private static final int SEARCH_MENU_ITEM = 1002;
+    static final int INDEX = -1;
     static final int ROW_SEARCH_EMPTY = -101;
-    private int[] visibleRows = ROWS;
+    private final int page;
+    private int[] visibleRows = {};
     private String searchQuery = "";
     private ActionBarMenuItem searchItem;
     private boolean searching;
@@ -107,7 +105,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     private static final int ROW_ALLOW_SCREENSHOTS_INFO = 23;
     private static final int ROW_DECOY_PASSCODE = 24;
     private static final int ROW_DECOY_PASSCODE_INFO = 25;
-    private static final int ROW_HEADER_OTHER = 26;
+    private static final int ROW_HEADER_NOTIFICATIONS = 26;
     private static final int ROW_NOTIFICATION_DEBOUNCE = 27;
     private static final int ROW_NOTIFICATION_INFO = 28;
     private static final int ROW_FRAME_THROTTLING = 29;
@@ -129,24 +127,38 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     static final int ROW_OCR_MODELS = 81;
     static final int ROW_HIGH_REFRESH_BOOST = 82;
     static final int ROW_PRIVACY_HISTORY = 90;
+    static final int ROW_HEADER_MEDIA = 91;
+    static final int ROW_HEADER_DISPLAY = 92;
+    private static final int GROUP_CONTENT = 93;
+    private static final int GROUP_APP = 94;
+    private static final int GROUP_MANAGE = 95;
+    static final int ROW_PREVIEW = 96;
     private static final int ROW_DOWNLOAD_THREADS_INFO = 34;
     private static final int ROW_SHORT_MERGE = 35;
     private static final int ROW_SHORT_MERGE_INFO = 36;
-    private static final int ROW_HEADER_HAPTICS = 55;
+    static final int ROW_HEADER_HAPTICS = 55;
     static final int ROW_HAPTIC_TOGGLE = 56;
     static final int ROW_HAPTIC_BASE = 57;
     static final int TYPE_DOWNLOAD_THREADS = 100;
     static final int TYPE_UPLOAD_THREADS = 101;
     private static final int TYPE_HAPTIC_MASTER = 102;
     private static final int TYPE_HAPTIC_EVENT = 103;
+    private static final int TYPE_PREVIEW = 104;
     static final int ROW_HEADER_CHAT = 37;
     private static final int ROW_HEADER_NETWORK = 38;
     private static final int ROW_HEADER_RECOGNITION = 39;
     private static final int ROW_FEED_KEYWORDS = 41;
+    static final int[] INDEX_ROWS = {
+            GROUP_CONTENT, ROW_HEADER_CHAT, ROW_HEADER_FEED, ROW_HEADER_MEDIA, ROW_HEADER_AUDIO,
+            GROUP_APP, ROW_HEADER_PRIVACY, ROW_HEADER_NOTIFICATIONS, ROW_HEADER_HAPTICS,
+            ROW_HEADER_DISPLAY, ROW_HEADER_NETWORK,
+            GROUP_MANAGE, ROW_RESET_HGRAM_SETTINGS
+    };
+
     static final int[] ROWS = {
             ROW_HEADER_CHAT, ROW_SHORT_MERGE,
             ROW_SUMMARIZER_ENABLE, ROW_SUMMARIZER_TRIGGER, ROW_SUMMARIZER_KEY, ROW_SUMMARIZER_MODEL, ROW_SUMMARIZER_PROMPT,
-            ROW_EXIF_CLEAN,
+            ROW_HEADER_MEDIA, ROW_EXIF_CLEAN,
             ROW_EXIF_CLEAR,
             ROW_OCR_LONG_PRESS,
             ROW_OCR_MODELS,
@@ -155,8 +167,8 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             ROW_HEADER_RECOGNITION, ROW_OFFLINE_TRANSCRIPTION, ROW_STT_ENGINE, ROW_VOSK_MODELS, ROW_SHERPA_MODEL, ROW_SHERPA_DEVICE, ROW_GIGAAM_MODEL, ROW_GIGAAM_INFO,
             ROW_HEADER_PRIVACY, ROW_PRIVACY_HISTORY, ROW_ANTI_PEEK, ROW_ALLOW_SCREENSHOTS, ROW_DECOY_PASSCODE,
             ROW_HEADER_NETWORK, ROW_WEAK_NETWORK, ROW_DOWNLOAD_THREADS, ROW_UPLOAD_THREADS, ROW_FAST_HANDOVER,
-            ROW_HEADER_OTHER, ROW_NOTIF_MEDIA_STYLE, ROW_NOTIFICATION_DEBOUNCE, ROW_FRAME_THROTTLING,
-            ROW_HIGH_REFRESH_BOOST,
+            ROW_HEADER_NOTIFICATIONS, ROW_NOTIF_MEDIA_STYLE, ROW_NOTIFICATION_DEBOUNCE,
+            ROW_HEADER_DISPLAY, ROW_FRAME_THROTTLING, ROW_HIGH_REFRESH_BOOST,
             ROW_HEADER_HAPTICS, ROW_HAPTIC_TOGGLE,
             ROW_HAPTIC_BASE, ROW_HAPTIC_BASE + 1, ROW_HAPTIC_BASE + 2, ROW_HAPTIC_BASE + 3,
             ROW_HAPTIC_BASE + 4, ROW_HAPTIC_BASE + 5, ROW_HAPTIC_BASE + 6, ROW_HAPTIC_BASE + 7,
@@ -164,6 +176,42 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             ROW_HAPTIC_BASE + 12, ROW_HAPTIC_BASE + 13, ROW_HAPTIC_BASE + 14,
             ROW_RESET_HGRAM_SETTINGS
     };
+
+    public HgramSettingsActivity() {
+        this(INDEX);
+    }
+
+    private HgramSettingsActivity(int page) {
+        this.page = page;
+    }
+
+    /** The catalogue and global search share one ordered list of settings and visibility rules. */
+    static int[] pageRows(int page, int[] available) {
+        if (page == INDEX) return INDEX_ROWS;
+        int start = findRowIndex(available, page);
+        if (start < 0) return new int[0];
+        int end = start + 1;
+        while (end < available.length && available[end] != ROW_RESET_HGRAM_SETTINGS) {
+            int row = available[end];
+            if (isHeaderRow(row) && !(page == ROW_HEADER_AUDIO && row == ROW_HEADER_RECOGNITION)) break;
+            end++;
+        }
+        if (page == ROW_HEADER_CHAT || page == ROW_HEADER_FEED) {
+            int[] rows = Arrays.copyOfRange(available, start, end);
+            rows[0] = ROW_PREVIEW;
+            return rows;
+        }
+        return Arrays.copyOfRange(available, start + 1, end);
+    }
+
+    static boolean isCategory(int row) {
+        return isHeaderRow(row) && row != GROUP_CONTENT && row != GROUP_APP && row != GROUP_MANAGE
+                && row != ROW_HEADER_RECOGNITION;
+    }
+
+    private boolean showingIndex() {
+        return page == INDEX && searchQuery.trim().isEmpty();
+    }
 
     public void refreshAntiPeekRow() {
         notifyRow(ROW_ANTI_PEEK);
@@ -207,36 +255,34 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 || id == ROW_OCR_LONG_PRESS || id == ROW_HIGH_REFRESH_BOOST;
     }
 
-    private void bindToggle(TextCheckCell cell, int id, boolean divider) {
-        int title, description;
-        boolean checked;
-        switch (id) {
-            case ROW_SHORT_MERGE: title = R.string.HgramShortMerge; description = R.string.HgramShortMergeInfo; checked = HgramConfig.isShortMessageMergeEnabled(); break;
-            case ROW_COMPACT_ALBUMS: title = R.string.HgramRoadmapAlbums; description = R.string.HgramCompactAlbumsInfo; checked = HgramConfig.isCompactMediaAlbumsEnabled(); break;
-            case ROW_PIN_TO_SCREEN: title = R.string.HgramRoadmapPinToScreen; description = R.string.HgramPinToScreenInfo; checked = HgramConfig.isPinToScreenEnabled(); break;
-            case ROW_SIMILAR_POST_DEDUPLICATION: title = R.string.HgramRoadmapDedup; description = R.string.HgramDedupInfo; checked = HgramConfig.isSimilarPostDeduplicationEnabled(); break;
-            case ROW_CLEAN_FEED_FILTER: title = R.string.HgramRoadmapFeedCleanup; description = R.string.HgramCleanFeedInfo; checked = HgramConfig.isCleanFeedFilterEnabled(); break;
-            case ROW_AUTO_LOUDNESS: title = R.string.HgramRoadmapLoudness; description = R.string.HgramAutoLoudnessInfo; checked = HgramConfig.isAutoLoudnessEnabled(); break;
-            case ROW_OFFLINE_TRANSCRIPTION: title = R.string.HgramRoadmapTranscription; description = R.string.HgramOfflineTranscriptionInfo; checked = HgramConfig.isOfflineTranscriptionEnabled(); break;
-            case ROW_ALLOW_SCREENSHOTS: title = R.string.HgramAllowScreenshots; description = R.string.HgramAllowScreenshotsInfo; checked = HgramConfig.isAllowScreenshotsEnabled(); break;
-            case ROW_FAST_HANDOVER: title = R.string.HgramFastNetworkHandover; description = R.string.HgramFastHandoverInfo; checked = HgramConfig.isFastNetworkHandoverEnabled(); break;
-            case ROW_NOTIFICATION_DEBOUNCE: title = R.string.HgramNotificationDebounce; description = R.string.HgramNotificationDebounceInfo; checked = HgramConfig.isSmartNotificationDebounceEnabled(); break;
-            case ROW_HIGH_REFRESH_BOOST: title = R.string.HgramHighRefreshBoost; description = R.string.HgramHighRefreshBoostInfo; checked = HgramConfig.isHighRefreshBoostEnabled(); break;
-            case ROW_SUMMARIZER_ENABLE: title = R.string.HgramSummarizerEnable; description = R.string.HgramSummarizerEnableInfo; checked = HgramConfig.isSummarizerEnabled(); break;
-            case ROW_EXIF_CLEAN: title = R.string.HgramExifCleanTitle; description = R.string.HgramExifCleanInfo; checked = HgramConfig.isExifCleanupEnabled(); break;
-            case ROW_OCR_LONG_PRESS: title = R.string.HgramOcrLongPressTitle; description = R.string.HgramOcrLongPressInfo; checked = HgramConfig.isOcrLongPressEnabled(); break;
-            default: title = R.string.HgramRoadmapFrameThrottling; description = R.string.HgramFrameThrottlingInfo; checked = HgramConfig.isSmartFrameThrottlingEnabled(); break;
-        }
-        cell.setTextAndValueAndCheck(LocaleController.getString(title),
-                toggleDescription(id, description), checked, true, divider);
+    private void bindToggle(SettingsItemCell cell, int id, boolean divider) {
+        boolean checked = switch (id) {
+            case ROW_SHORT_MERGE -> HgramConfig.isShortMessageMergeEnabled();
+            case ROW_COMPACT_ALBUMS -> HgramConfig.isCompactMediaAlbumsEnabled();
+            case ROW_SIMILAR_POST_DEDUPLICATION -> HgramConfig.isSimilarPostDeduplicationEnabled();
+            case ROW_CLEAN_FEED_FILTER -> HgramConfig.isCleanFeedFilterEnabled();
+            case ROW_AUTO_LOUDNESS -> HgramConfig.isAutoLoudnessEnabled();
+            case ROW_OFFLINE_TRANSCRIPTION -> HgramConfig.isOfflineTranscriptionEnabled();
+            case ROW_ALLOW_SCREENSHOTS -> HgramConfig.isAllowScreenshotsEnabled();
+            case ROW_FAST_HANDOVER -> HgramConfig.isFastNetworkHandoverEnabled();
+            case ROW_NOTIFICATION_DEBOUNCE -> HgramConfig.isSmartNotificationDebounceEnabled();
+            case ROW_HIGH_REFRESH_BOOST -> HgramConfig.isHighRefreshBoostEnabled();
+            case ROW_SUMMARIZER_ENABLE -> HgramConfig.isSummarizerEnabled();
+            case ROW_EXIF_CLEAN -> HgramConfig.isExifCleanupEnabled();
+            case ROW_OCR_LONG_PRESS -> HgramConfig.isOcrLongPressEnabled();
+            case ROW_FRAME_THROTTLING -> HgramConfig.isSmartFrameThrottlingEnabled();
+            default -> throw new IllegalArgumentException("Unknown toggle " + id);
+        };
+        cell.bind(rowTitle(id), rowValue(id), rowIcon(id), rowColor(id), divider);
+        cell.bindChecked(checked);
     }
 
     private String toggleDescription(int id, int descriptionRes) {
         String description = LocaleController.getString(descriptionRes);
         if (id == ROW_NOTIFICATION_DEBOUNCE && !description.contains("30")) {
-            description += " · " + (HgramNotificationDebouncer.DEBOUNCE_WINDOW_MS / 1000L) + " s";
+            description += " · " + LocaleController.formatDuration((int) (HgramNotificationDebouncer.DEBOUNCE_WINDOW_MS / 1000L));
         } else if (id == ROW_FRAME_THROTTLING && !description.contains("60")) {
-            description += " · 60 fps";
+            description += " · " + LocaleController.getString(R.string.HgramMotionLimit);
         }
         return description;
     }
@@ -247,8 +293,8 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         if (searching) {
             rebuildVisibleRows(true);
         } else {
-            visibleRows = buildBaseVisibleRows(HgramConfig.getSttEngine(),
-                    HgramConfig.isOfflineTranscriptionEnabled());
+            visibleRows = pageRows(page, buildBaseVisibleRows(HgramConfig.getSttEngine(),
+                    HgramConfig.isOfflineTranscriptionEnabled()));
             rowCount = visibleRows.length;
         }
     }
@@ -257,6 +303,11 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     protected void onItemClick(View view, int position, float x, float y) {
         position = rowAt(position);
         if (position == ROW_SEARCH_EMPTY) {
+            return;
+        }
+        if (showingIndex() && isCategory(position)) {
+            HgramHaptics.play(view, HgramHapticProfile.PLACE_LIST_ITEMS);
+            presentFragment(new HgramSettingsActivity(position));
             return;
         }
         if (isToggle(position)) {
@@ -271,31 +322,33 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         if (position == ROW_SHORT_MERGE) {
             boolean enabled = !HgramConfig.isShortMessageMergeEnabled();
             HgramConfig.setShortMessageMergeEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
+            notifyRow(ROW_PREVIEW);
         } else if (position == ROW_NOTIFICATION_DEBOUNCE) {
             boolean enabled = !HgramConfig.isSmartNotificationDebounceEnabled();
             HgramConfig.setSmartNotificationDebounceEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
         } else if (position == ROW_SIMILAR_POST_DEDUPLICATION) {
             boolean enabled = !HgramConfig.isSimilarPostDeduplicationEnabled();
             HgramConfig.setSimilarPostDeduplicationEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
         } else if (position == ROW_CLEAN_FEED_FILTER) {
             boolean enabled = !HgramConfig.isCleanFeedFilterEnabled();
             HgramConfig.setCleanFeedFilterEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
         } else if (position == ROW_COMPACT_ALBUMS) {
             boolean enabled = !HgramConfig.isCompactMediaAlbumsEnabled();
             HgramConfig.setCompactMediaAlbumsEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
+            notifyRow(ROW_PREVIEW);
         } else if (position == ROW_AUTO_LOUDNESS) {
             boolean enabled = !HgramConfig.isAutoLoudnessEnabled();
             HgramConfig.setAutoLoudnessEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
         } else if (position == ROW_OFFLINE_TRANSCRIPTION) {
             boolean enabled = !HgramConfig.isOfflineTranscriptionEnabled();
             HgramConfig.setOfflineTranscriptionEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
             rebuildVisibleRowsAfterToggle();
             if (enabled && !hasAnyModelInstalled()) {
                 Toast.makeText(getParentActivity(), LocaleController.getString(R.string.HgramOfflineTranscriptionUnavailable), Toast.LENGTH_SHORT).show();
@@ -305,11 +358,11 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         } else if (position == ROW_FRAME_THROTTLING) {
             boolean enabled = !HgramConfig.isSmartFrameThrottlingEnabled();
             HgramConfig.setSmartFrameThrottlingEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
         } else if (position == ROW_FAST_HANDOVER) {
             boolean enabled = !HgramConfig.isFastNetworkHandoverEnabled();
             HgramConfig.setFastNetworkHandoverEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
             if (enabled) {
                 for (int account : SharedConfig.activeAccounts) {
                     HgramDcAddressCache.prepareAccount(account);
@@ -324,11 +377,11 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             if (LaunchActivity.instance != null) {
                 FlagSecureReason.refresh(LaunchActivity.instance.getWindow());
             }
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
         } else if (position == ROW_HIGH_REFRESH_BOOST) {
             boolean enabled = !HgramConfig.isHighRefreshBoostEnabled();
             HgramConfig.setHighRefreshBoostEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
             notifyRow(ROW_HIGH_REFRESH_BOOST);
             if (LaunchActivity.instance != null) {
                 org.telegram.messenger.AndroidUtilities.setPreferredMaxRefreshRate(
@@ -338,7 +391,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             showTactileStudio(position);
         } else if (position == ROW_SUMMARIZER_ENABLE) {
             HgramConfig.setSummarizerEnabled(!HgramConfig.isSummarizerEnabled());
-            ((TextCheckCell) view).setChecked(HgramConfig.isSummarizerEnabled());
+            ((SettingsItemCell) view).setChecked(HgramConfig.isSummarizerEnabled());
             notifyRow(ROW_SUMMARIZER_ENABLE);
             for (int row = ROW_SUMMARIZER_TRIGGER; row <= ROW_SUMMARIZER_PROMPT; row++) notifyRow(row);
         } else if (position == ROW_SUMMARIZER_TRIGGER) {
@@ -352,14 +405,14 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         } else if (position == ROW_EXIF_CLEAN) {
             boolean enabled = !HgramConfig.isExifCleanupEnabled();
             HgramConfig.setExifCleanupEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
             notifyRow(ROW_EXIF_CLEAN);
         } else if (position == ROW_EXIF_CLEAR) {
             showExifClearPreparedDialog();
         } else if (position == ROW_OCR_LONG_PRESS) {
             boolean enabled = !HgramConfig.isOcrLongPressEnabled();
             HgramConfig.setOcrLongPressEnabled(enabled);
-            ((TextCheckCell) view).setChecked(enabled);
+            ((SettingsItemCell) view).setChecked(enabled);
             notifyRow(ROW_OCR_LONG_PRESS);
         } else if (position == ROW_OCR_MODELS) {
             toggleOcrModels();
@@ -386,10 +439,10 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     @Override
-    public ActionBar createActionBar(Context context) {
-        final ActionBar actionBar = super.createActionBar(context);
-        final ActionBarMenu menu = actionBar.createMenu();
-        searchItem = menu.addItem(SEARCH_MENU_ITEM, R.drawable.outline_header_search)
+    public SimpleActionBar createSimpleActionBar(Context context) {
+        final SimpleActionBar bar = super.createSimpleActionBar(context);
+        if (page != INDEX) return bar;
+        searchItem = bar.createMenu().addItem(SEARCH_MENU_ITEM, R.drawable.outline_header_search)
                 .setIsSearchField(true)
                 .setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
                     @Override
@@ -416,28 +469,15 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                     }
                 });
         searchItem.setSearchFieldHint(LocaleController.getString(R.string.HgramSearchHint));
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
-            @Override
-            public void onItemClick(int id) {
-                if (id == -1) {
-                    if (searchItem != null && searchItem.isSearchFieldVisible()) {
-                        searchItem.toggleSearch(false);
-                    } else {
-                        finishFragment();
-                    }
-                } else if (id == SEARCH_MENU_ITEM && searchItem != null) {
-                    searchItem.openSearch(true);
-                }
-            }
-        });
-        return actionBar;
+        searchItem.setContentDescription(LocaleController.getString(R.string.HgramSearchHint));
+        return bar;
     }
 
     @Override
     public boolean onBackPressed(boolean invoked) {
         if (searchItem != null && searchItem.isSearchFieldVisible()) {
-            searchItem.toggleSearch(false);
-            return true;
+            if (invoked) simpleActionBar.closeSearchField();
+            return false;
         }
         return super.onBackPressed(invoked);
     }
@@ -471,18 +511,23 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private int[] computeVisibleRows(String engine, String query) {
         if (query == null || query.trim().isEmpty()) {
-            return buildBaseVisibleRows(engine, HgramConfig.isOfflineTranscriptionEnabled());
+            if (page == INDEX && searching) return Arrays.copyOf(INDEX_ROWS, INDEX_ROWS.length - 2);
+            return pageRows(page, buildBaseVisibleRows(engine, HgramConfig.isOfflineTranscriptionEnabled()));
         }
         final boolean offlineEnabled = HgramConfig.isOfflineTranscriptionEnabled();
         final boolean[] keep = new boolean[ROWS.length];
+        String header = "";
         for (int i = 0; i < ROWS.length; i++) {
             final int row = ROWS[i];
-            if (isHeaderRow(row)
-                    || row == ROW_RESET_HGRAM_SETTINGS
+            if (isHeaderRow(row)) {
+                header = rowTitle(row);
+                continue;
+            }
+            if (row == ROW_RESET_HGRAM_SETTINGS
                     || !HgramSettingsSearch.isRowVisible(row, engine, offlineEnabled)) {
                 continue;
             }
-            keep[i] = HgramSettingsSearch.matches(row, query, searchTextForRow(row));
+            keep[i] = HgramSettingsSearch.matches(row, query, header + " " + searchTextForRow(row));
         }
         return buildSearchVisibleRows(keep);
     }
@@ -615,11 +660,8 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     static int rowViewType(int row) {
         if (row == ROW_SEARCH_EMPTY || row == ROW_GIGAAM_INFO) return TYPE_INFO_PRIVACY;
         if (row == ROW_PRIVACY_HISTORY) return TYPE_DETAIL_SETTINGS;
-        if (row == ROW_HEADER_CHAT || row == ROW_HEADER_NETWORK || row == ROW_HEADER_RECOGNITION
-                || row == ROW_HEADER_FEED || row == ROW_HEADER_AUDIO || row == ROW_HEADER_PRIVACY
-                || row == ROW_HEADER_OTHER || row == ROW_HEADER_HAPTICS) {
-            return TYPE_HEADER;
-        }
+        if (isHeaderRow(row)) return TYPE_HEADER;
+        if (row == ROW_PREVIEW) return TYPE_PREVIEW;
         if (row == ROW_DOWNLOAD_THREADS) return TYPE_DOWNLOAD_THREADS;
         if (row == ROW_UPLOAD_THREADS) return TYPE_UPLOAD_THREADS;
         if (row == ROW_HAPTIC_TOGGLE) return TYPE_HAPTIC_MASTER;
@@ -649,8 +691,9 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     static boolean isHeaderRow(int row) {
         return row == ROW_HEADER_CHAT || row == ROW_HEADER_FEED || row == ROW_HEADER_AUDIO
                 || row == ROW_HEADER_RECOGNITION || row == ROW_HEADER_PRIVACY
-                || row == ROW_HEADER_NETWORK || row == ROW_HEADER_OTHER
-                || row == ROW_HEADER_HAPTICS;
+                || row == ROW_HEADER_NETWORK || row == ROW_HEADER_NOTIFICATIONS
+                || row == ROW_HEADER_MEDIA || row == ROW_HEADER_DISPLAY || row == ROW_HEADER_HAPTICS
+                || row == GROUP_CONTENT || row == GROUP_APP || row == GROUP_MANAGE;
     }
 
     private void invalidateSearchTextCache() {
@@ -671,6 +714,18 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private String rowTitle(int row) {
         switch (row) {
+            case GROUP_CONTENT: return LocaleController.getString(R.string.HgramGroupContent);
+            case GROUP_APP: return LocaleController.getString(R.string.HgramGroupApp);
+            case GROUP_MANAGE: return LocaleController.getString(R.string.NSettingsManage);
+            case ROW_HEADER_CHAT: return LocaleController.getString(R.string.HgramHeaderChats);
+            case ROW_HEADER_MEDIA: return LocaleController.getString(R.string.HgramHeaderMedia);
+            case ROW_HEADER_FEED: return LocaleController.getString(R.string.HgramHeaderFeed);
+            case ROW_HEADER_AUDIO: return LocaleController.getString(R.string.HgramHeaderAudio);
+            case ROW_HEADER_RECOGNITION: return LocaleController.getString(R.string.HgramHeaderRecognition);
+            case ROW_HEADER_PRIVACY: return LocaleController.getString(R.string.HgramHeaderPrivacy);
+            case ROW_HEADER_NETWORK: return LocaleController.getString(R.string.HgramHeaderNetwork);
+            case ROW_HEADER_DISPLAY: return LocaleController.getString(R.string.HgramHeaderDisplay);
+            case ROW_HEADER_NOTIFICATIONS: return LocaleController.getString(R.string.Notifications);
             case ROW_SHORT_MERGE: return LocaleController.getString(R.string.HgramShortMerge);
             case ROW_COMPACT_ALBUMS: return LocaleController.getString(R.string.HgramRoadmapAlbums);
             case ROW_PIN_TO_SCREEN: return LocaleController.getString(R.string.HgramRoadmapPinToScreen);
@@ -721,6 +776,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
     private int toggleDescriptionRes(int row) {
         switch (row) {
+            case ROW_SUMMARIZER_ENABLE: return R.string.HgramSummarizerEnableInfo;
             case ROW_SHORT_MERGE: return R.string.HgramShortMergeInfo;
             case ROW_COMPACT_ALBUMS: return R.string.HgramCompactAlbumsInfo;
             case ROW_PIN_TO_SCREEN: return R.string.HgramPinToScreenInfo;
@@ -1112,32 +1168,13 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     @Override
-    public View createView(Context context) {
-        View view = super.createView(context);
-        if (listView != null) {
-            // Content may scroll under the navigation bar, but the last row must stay above it.
-            listView.setClipToPadding(false);
-            listView.setPadding(0, 0, 0, AndroidUtilities.dp(8));
-        }
-        return view;
-    }
-
-    @Override
-    public void onInsets(int left, int top, int right, int bottom) {
-        if (listView != null) {
-            // The action bar floats over the list: the first row starts below it, still scrollable.
-            listView.setPadding(0, top + ActionBar.getCurrentActionBarHeight(), 0, bottom + AndroidUtilities.dp(8));
-        }
-    }
-
-    @Override
     protected BaseListAdapter createAdapter(Context context) {
         return new ListAdapter(context);
     }
 
     @Override
     protected String getActionBarTitle() {
-        return LocaleController.getString(R.string.HgramSettingsTitle);
+        return page == INDEX ? LocaleController.getString(R.string.HgramSettingsTitle) : rowTitle(page);
     }
 
     private boolean hasAnyModelInstalled() {
@@ -1175,6 +1212,73 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         dialog.show();
     }
 
+    private String categorySummary(int row) {
+        return switch (row) {
+            case ROW_HEADER_CHAT -> LocaleController.getString(R.string.HgramChatsInfo);
+            case ROW_HEADER_FEED -> LocaleController.getString(R.string.HgramFeedInfo);
+            case ROW_HEADER_MEDIA -> LocaleController.getString(R.string.HgramMediaInfo);
+            case ROW_HEADER_AUDIO -> LocaleController.getString(R.string.HgramAudioInfo);
+            case ROW_HEADER_PRIVACY -> LocaleController.getString(R.string.HgramPrivacyInfo);
+            case ROW_HEADER_NOTIFICATIONS -> notifMediaStyleName();
+            case ROW_HEADER_HAPTICS -> HgramHaptics.isEnabled() ? LocaleController.getString(
+                    HgramHapticSettingsCells.presetLabel(HgramHapticProfile.getGlobalPreset()))
+                    : LocaleController.getString(R.string.HgramHapticDisabled);
+            case ROW_HEADER_DISPLAY -> LocaleController.getString(R.string.HgramDisplayInfo);
+            case ROW_HEADER_NETWORK -> LocaleController.formatString(R.string.HgramNetworkInfo,
+                    HgramConfig.getDownloadThreads(), HgramConfig.getUploadThreads());
+            default -> "";
+        };
+    }
+
+    private static int rowColor(int row) {
+        return switch (row) {
+            case ROW_HEADER_FEED, ROW_HEADER_HAPTICS -> Theme.key_avatar_backgroundViolet;
+            case ROW_HEADER_MEDIA, ROW_HEADER_PRIVACY -> Theme.key_avatar_backgroundGreen;
+            case ROW_HEADER_AUDIO, ROW_HEADER_NOTIFICATIONS -> Theme.key_avatar_backgroundOrange;
+            case ROW_HEADER_DISPLAY -> Theme.key_avatar_backgroundPink;
+            case ROW_RESET_HGRAM_SETTINGS, ROW_EXIF_CLEAR -> Theme.key_text_RedRegular;
+            default -> Theme.key_windowBackgroundWhiteBlueButton;
+        };
+    }
+
+    private static int rowIcon(int row) {
+        return switch (row) {
+            case ROW_HEADER_CHAT, ROW_SHORT_MERGE -> R.drawable.msg_discussion;
+            case ROW_HEADER_FEED, ROW_SUMMARIZER_TRIGGER -> R.drawable.msg_list;
+            case ROW_HEADER_MEDIA, ROW_COMPACT_ALBUMS -> R.drawable.msg_photos;
+            case ROW_HEADER_AUDIO, ROW_AUTO_LOUDNESS -> R.drawable.msg_voice_speaker;
+            case ROW_HEADER_PRIVACY -> R.drawable.outline_shield_plain_24;
+            case ROW_HEADER_NOTIFICATIONS, ROW_NOTIF_MEDIA_STYLE -> R.drawable.msg_notifications;
+            case ROW_HEADER_HAPTICS -> R.drawable.hgram_settings_vibration;
+            case ROW_HEADER_DISPLAY, ROW_HIGH_REFRESH_BOOST -> R.drawable.msg_speed;
+            case ROW_HEADER_NETWORK -> R.drawable.msg_download_settings;
+            case ROW_SUMMARIZER_ENABLE -> R.drawable.msg_text_check;
+            case ROW_SUMMARIZER_KEY, ROW_DECOY_PASSCODE -> R.drawable.msg_secret;
+            case ROW_SUMMARIZER_MODEL -> R.drawable.msg_bot;
+            case ROW_SUMMARIZER_PROMPT -> R.drawable.msg_edit;
+            case ROW_EXIF_CLEAN -> R.drawable.msg_photo_blur;
+            case ROW_EXIF_CLEAR -> R.drawable.msg_delete;
+            case ROW_OCR_LONG_PRESS -> R.drawable.msg_search;
+            case ROW_OCR_MODELS -> R.drawable.msg_language;
+            case ROW_SIMILAR_POST_DEDUPLICATION -> R.drawable.msg_copy;
+            case ROW_CLEAN_FEED_FILTER -> R.drawable.msg_block;
+            case ROW_FEED_KEYWORDS -> R.drawable.msg_edit;
+            case ROW_OFFLINE_TRANSCRIPTION -> R.drawable.msg_voice_unmuted;
+            case ROW_STT_ENGINE -> R.drawable.msg_settings;
+            case ROW_VOSK_MODELS, ROW_SHERPA_MODEL, ROW_GIGAAM_MODEL -> R.drawable.msg_download;
+            case ROW_SHERPA_DEVICE -> R.drawable.msg2_devices;
+            case ROW_PRIVACY_HISTORY -> R.drawable.icon_ghost;
+            case ROW_ANTI_PEEK -> R.drawable.outline_shield_check;
+            case ROW_ALLOW_SCREENSHOTS -> R.drawable.msg_camera;
+            case ROW_WEAK_NETWORK -> R.drawable.msg_stats;
+            case ROW_FAST_HANDOVER -> R.drawable.msg_send;
+            case ROW_NOTIFICATION_DEBOUNCE -> R.drawable.msg_timer;
+            case ROW_FRAME_THROTTLING -> R.drawable.msg_video;
+            case ROW_RESET_HGRAM_SETTINGS -> R.drawable.msg_reset;
+            default -> R.drawable.msg_settings;
+        };
+    }
+
     private class ListAdapter extends BaseListAdapter {
         ListAdapter(Context context) {
             super(context);
@@ -1183,6 +1287,14 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
         @NonNull
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull android.view.ViewGroup parent, int viewType) {
+            if (viewType == TYPE_SETTINGS || viewType == TYPE_CHECK || viewType == TYPE_DETAIL_SETTINGS) {
+                return new RecyclerListView.Holder(new SettingsItemCell(
+                        parent.getContext(), getResourceProvider(), viewType == TYPE_CHECK));
+            }
+            if (viewType == TYPE_PREVIEW) {
+                return new RecyclerListView.Holder(new HgramSettingsPreviewCell(
+                        parent.getContext(), getResourceProvider(), page == ROW_HEADER_CHAT));
+            }
             if (viewType == TYPE_DOWNLOAD_THREADS) {
                 return new RecyclerListView.Holder(new HgramDownloadThreadsCell(parent.getContext(), getResourceProvider(), false));
             }
@@ -1207,25 +1319,38 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 // setSections() grouping lets the rows below form the section.
                 holder.itemView.setTag(RecyclerListView.TAG_NOT_SECTION);
                 HeaderCell header = (HeaderCell) holder.itemView;
-                header.setTextSize(16);
-                header.setTextColor(Theme.multAlpha(
-                        Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, getResourceProvider()), 0.55f));
+                header.setTextSize(15);
                 header.setTopMargin(12);
-                header.setBottomMargin(2);
-                header.setHeight(42);
-            }
-            if (holder.itemView instanceof TextSettingsCell) {
-                // The debug build lets the value overlap the title, keep the value inside its own half.
-                ((TextSettingsCell) holder.itemView).setBetterLayout(false);
+                header.setBottomMargin(6);
+                header.setHeight(40);
             }
             return holder;
         }
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position, boolean partial, boolean divider) {
+            int adapterPosition = position;
             position = rowAt(position);
-            if (isToggle(position)) {
-                bindToggle((TextCheckCell) holder.itemView, position, divider);
+            divider &= adapterPosition + 1 < visibleRows.length && getItemViewType(adapterPosition + 1) != TYPE_HEADER;
+            if (holder.itemView instanceof HeaderCell header) {
+                header.setText(rowTitle(position));
+                return;
+            }
+            if (position == ROW_PREVIEW) {
+                ((HgramSettingsPreviewCell) holder.itemView).bind();
+                return;
+            }
+            if (holder.itemView instanceof SettingsItemCell cell) {
+                cell.setLongActionAvailable(HgramSettingsHints.hintRes(position) != 0);
+                if (isToggle(position)) {
+                    bindToggle(cell, position, divider);
+                    return;
+                }
+                String value = isCategory(position) ? categorySummary(position) : rowValue(position);
+                if (position == ROW_FEED_KEYWORDS && value.isEmpty()) {
+                    value = LocaleController.getString(R.string.HgramFeedKeywordsEmpty);
+                }
+                cell.bind(rowTitle(position), value, rowIcon(position), rowColor(position), divider);
                 return;
             }
             if (position == ROW_HAPTIC_TOGGLE) {
@@ -1242,8 +1367,8 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                         HgramHapticCapabilities.detect(getParentActivity());
                 final HgramHapticProfile profile = HgramHapticProfile.of(place);
                 final boolean hapticsOn = HgramHaptics.isEnabled();
-                final boolean first = row == 0 || !isHapticEvent(rowAt(row - 1));
-                final boolean last = row + 1 >= visibleRows.length || !isHapticEvent(rowAt(row + 1));
+                final boolean first = !isHapticEvent(rowAt(adapterPosition - 1));
+                final boolean last = !isHapticEvent(rowAt(adapterPosition + 1));
                 ((HgramHapticSettingsCells.Event) holder.itemView).bind(place,
                         LocaleController.getString(hapticPlaceTitle(index)), profile,
                         hapticsOn ? HgramTactileStudio.summary(place, profile)
@@ -1257,114 +1382,9 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
                 return;
             }
             switch (position) {
-                case ROW_HEADER_CHAT:
-                case ROW_HEADER_NETWORK:
-                case ROW_HEADER_RECOGNITION:
-                    int header = position == ROW_HEADER_CHAT ? R.string.HgramHeaderChats
-                            : position == ROW_HEADER_NETWORK ? R.string.HgramHeaderNetwork : R.string.HgramHeaderRecognition;
-                    ((HeaderCell) holder.itemView).setText(LocaleController.getString(header));
-                    break;
-                case ROW_HEADER_FEED:
-                    ((HeaderCell) holder.itemView).setText(LocaleController.getString(R.string.HgramHeaderFeed));
-                    break;
-                case ROW_FEED_KEYWORDS:
-                    String keywords = HgramConfig.getCustomFeedKeywords();
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(LocaleController.getString(R.string.HgramFeedKeywords), keywords.isEmpty() ? LocaleController.getString(R.string.HgramFeedKeywordsEmpty) : keywords, divider);
-                    break;
-                case ROW_SUMMARIZER_TRIGGER:
-                case ROW_SUMMARIZER_KEY:
-                case ROW_SUMMARIZER_MODEL:
-                case ROW_SUMMARIZER_PROMPT:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(rowTitle(position), rowValue(position), divider);
-                    break;
-                case ROW_HEADER_AUDIO:
-                    ((HeaderCell) holder.itemView).setText(LocaleController.getString(R.string.HgramHeaderAudio));
-                    break;
-                case ROW_HEADER_PRIVACY:
-                    ((HeaderCell) holder.itemView).setText(LocaleController.getString(R.string.HgramHeaderPrivacy));
-                    break;
-                case ROW_ANTI_PEEK:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(
-                            LocaleController.getString(R.string.HgramRoadmapAntiPeek),
-                            antiPeekStatusText(), divider);
-                    break;
-                case ROW_PRIVACY_HISTORY: {
-                    final TextDetailSettingsCell cell = (TextDetailSettingsCell) holder.itemView;
-                    cell.setTextAndValueAndIcon(
-                            LocaleController.getString(R.string.HgramPrivacySettingsTitle),
-                            privacyHistoryStatus(), R.drawable.icon_ghost, divider);
-                    break;
-                }
-                case ROW_HEADER_OTHER:
-                    ((HeaderCell) holder.itemView).setText(LocaleController.getString(R.string.HgramHeaderOther));
-                    break;
-                case ROW_HEADER_HAPTICS:
-                    ((HeaderCell) holder.itemView).setText(LocaleController.getString(R.string.HgramHeaderHaptics));
-                    break;
                 case ROW_DOWNLOAD_THREADS:
                 case ROW_UPLOAD_THREADS:
                     ((HgramDownloadThreadsCell) holder.itemView).bind();
-                    break;
-                case ROW_DECOY_PASSCODE:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(LocaleController.getString(R.string.HgramDecoyPasscode), LocaleController.getString(PasscodeHelper.isHgramDecoyConfigured() ? R.string.HgramConfigured : R.string.HgramNotConfigured), divider);
-                    break;
-                case ROW_STT_ENGINE:
-                    String engine = HgramConfig.getSttEngine();
-                    int engineRes = HgramConfig.STT_ENGINE_GIGAAM.equals(engine)
-                            ? R.string.HgramSttEngineGigaAm
-                            : HgramConfig.STT_ENGINE_SHERPA.equals(engine)
-                            ? R.string.HgramSttEngineSherpa
-                            : R.string.HgramSttEngineVosk;
-                    final boolean installed = HgramConfig.STT_ENGINE_GIGAAM.equals(engine)
-                            ? HgramGigaAmRecognizer.isInstalled()
-                            : HgramConfig.STT_ENGINE_SHERPA.equals(engine)
-                            ? HgramSherpaRecognizer.isInstalled()
-                            : HgramVoskModels.isInstalled(HgramVoskModels.LANG_RU)
-                            || HgramVoskModels.isInstalled(HgramVoskModels.LANG_EN);
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(
-                            LocaleController.getString(R.string.HgramSttEngine),
-                            LocaleController.getString(engineRes) + " · "
-                                    + LocaleController.getString(installed
-                                    ? R.string.HgramModelInstalled : R.string.HgramModelNotInstalled),
-                            divider);
-                    break;
-                case ROW_VOSK_MODELS:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(LocaleController.getString(R.string.HgramVoskModels), voskStatusText(), divider);
-                    break;
-                case ROW_SHERPA_MODEL:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(LocaleController.getString(R.string.HgramSherpaModel), sherpaStatusText(), divider);
-                    break;
-                case ROW_GIGAAM_MODEL:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(LocaleController.getString(R.string.HgramGigaAmModel), gigaAmStatusText(), divider);
-                    break;
-                case ROW_OCR_MODELS: {
-                    final String status = ocrModelsStatusText();
-                    final int separator = status.lastIndexOf(" · ");
-                    final TextSettingsCell cell = (TextSettingsCell) holder.itemView;
-                    final String title = LocaleController.getString(R.string.HgramOcrModelsTitle);
-                    if (separator > 0 && separator + 3 < status.length()) {
-                        cell.setTextAndValue(title, status, divider);
-                    } else {
-                        cell.setTextAndValue(title, status, divider);
-                    }
-                    break;
-                }
-                case ROW_SHERPA_DEVICE:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(LocaleController.getString(R.string.HgramSherpaDevice), sherpaDeviceName(), divider);
-                    break;
-                case ROW_WEAK_NETWORK:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(LocaleController.getString(R.string.HgramWeakNetwork), weakNetworkName(), divider);
-                    break;
-                case ROW_NOTIF_MEDIA_STYLE:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(LocaleController.getString(R.string.HgramNotifMediaStyle), notifMediaStyleName(), divider);
-                    break;
-                case ROW_RESET_HGRAM_SETTINGS:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(
-                            LocaleController.getString(R.string.HgramResetSettings), "", divider);
-                    break;
-                case ROW_EXIF_CLEAR:
-                    ((TextSettingsCell) holder.itemView).setTextAndValue(
-                            LocaleController.getString(R.string.HgramExifClearPrepared), "", divider);
                     break;
                 case ROW_SEARCH_EMPTY:
                     ((TextInfoPrivacyCell) holder.itemView).setText(
@@ -1381,7 +1401,8 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
         @Override
         public int getItemViewType(int position) {
-            return rowViewType(rowAt(position));
+            int row = rowAt(position);
+            return showingIndex() && isCategory(row) ? TYPE_SETTINGS : rowViewType(row);
         }
     }
 
@@ -1491,6 +1512,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             rebuildVisibleRows(true);
         }
         invalidateSearchTextCache();
+        if (page != INDEX && page != ROW_HEADER_MEDIA && page != ROW_HEADER_AUDIO) return;
         cachedVoskInstalledStatus = null;
         cachedSherpaInstalledStatus = null;
         cachedGigaAmInstalledStatus = null;
@@ -1506,7 +1528,7 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
             notifyAllRows();
         }
         scheduleModelProgressRefresh();
-        refreshOcrModelsReadiness();
+        if (page != ROW_HEADER_AUDIO) refreshOcrModelsReadiness();
     }
 
     @Override
@@ -1945,8 +1967,9 @@ public class HgramSettingsActivity extends BaseNekoSettingsActivity {
 
             @Override
             public void applyVisibleRows(int[] rows) {
-                visibleRows = rows;
-                rowCount = rows.length;
+                invalidateSearchTextCache();
+                visibleRows = pageRows(page, rows);
+                rowCount = visibleRows.length;
             }
 
             @Override

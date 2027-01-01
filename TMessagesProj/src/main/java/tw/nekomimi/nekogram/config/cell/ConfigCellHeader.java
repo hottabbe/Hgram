@@ -13,6 +13,10 @@ public class ConfigCellHeader extends AbstractConfigCell {
         this.title = title;
     }
 
+    public String getTitle() {
+        return title;
+    }
+
     public int getType() {
         return CellGroup.ITEM_TYPE_HEADER;
     }
