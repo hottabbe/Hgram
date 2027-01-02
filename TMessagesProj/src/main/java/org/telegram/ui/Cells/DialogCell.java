@@ -5235,10 +5235,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
         }
 
-        if (avatarGroupSenderImage.hasBitmapImage() && avatarGroupSenderImage.getVisible()) {
-            needInvalidate = true;
-        }
-
         if (rightFragmentOpenedProgress > 0 && currentDialogFolderId == 0) {
             final boolean drawCounterMuted = isCounterMuted();
             int countLeftLocal = (int) (storyParams.originalAvatarRect.left + storyParams.originalAvatarRect.width() - countWidth - dp(5f));
